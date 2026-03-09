@@ -1,0 +1,76 @@
+searches:
+  # --- blockchain / web3 ---
+  - term: "blockchain developer"
+    locations:
+      - { location: "USA", country_indeed: "USA" }
+      - { location: "India", country_indeed: "India" }
+      - { location: "United Arab Emirates", country_indeed: "united arab emirates" }
+    sites: [linkedin, indeed]
+    hours_old: 48
+    results_per_site: 15
+
+  - term: "golang backend engineer"
+    locations:
+      - { location: "USA", country_indeed: "USA" }
+      - { location: "India", country_indeed: "India" }
+      - { location: "United Arab Emirates", country_indeed: "united arab emirates" }
+    sites: [linkedin, indeed]
+    hours_old: 48
+    results_per_site: 15
+
+  - term: "smart contract developer"
+    locations:
+      - { location: "USA", country_indeed: "USA" }
+      - { location: "India", country_indeed: "India" }
+    sites: [linkedin, indeed]
+    hours_old: 48
+    results_per_site: 10
+
+  - term: "solidity engineer"
+    locations:
+      - { location: "USA", country_indeed: "USA" }
+      - { location: "India", country_indeed: "India" }
+      - { location: "United Arab Emirates", country_indeed: "united arab emirates" }
+    sites: [linkedin, indeed]
+    hours_old: 48
+    results_per_site: 10
+
+  - term: "DeFi engineer"
+    locations:
+      - { location: "USA", country_indeed: "USA" }
+      - { location: "India", country_indeed: "India" }
+    sites: [linkedin, indeed]
+    hours_old: 48
+    results_per_site: 10
+
+  - term: "protocol engineer"
+    locations:
+      - { location: "USA", country_indeed: "USA" }
+      - { location: "India", country_indeed: "India" }
+    sites: [linkedin, indeed]
+    hours_old: 48
+    results_per_site: 10
+
+# remoteok tags (free public API, no key needed)
+remoteok_tags:
+  - blockchain
+  - web3
+  - golang
+  - solidity
+  - defi
+
+# web3.career filtered listing pages to scrape
+web3career_tags:
+  - remote+solidity-jobs
+  - remote+golang-jobs
+  - remote+smart-contract-jobs
+  - remote+defi-jobs
+  - remote+protocol-engineer-jobs
+  - remote+blockchain-engineer-jobs
+  - remote+backend-engineer-jobs
+  - remote+web3-engineer-jobs
+  - remote+rust-jobs
+web3career_pages: 3   # pages per tag (16 jobs/page)
+
+# max age for remoteok (posts less frequently than LinkedIn/Indeed)
+niche_sources_max_age_hours: 720   # 30 days

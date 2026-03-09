@@ -1,0 +1,90 @@
+{
+  "name": "Shailendra Singh",
+  "current_title": "Senior Backend & Blockchain Engineer",
+  "location": "Bangalore, India (Remote)",
+  "skills": [
+    "Golang", "Solidity", "TypeScript", "Python", "Rust",
+    "go-ethereum", "Geth", "EVM", "L2 rollups", "OP Stack", "RaaS",
+    "Smart Contracts", "Foundry", "Hardhat", "OpenZeppelin",
+    "DeFi", "MEV", "P2P networking", "libp2p", "devp2p",
+    "gRPC", "REST APIs", "PostgreSQL", "Docker", "Kubernetes",
+    "AWS", "Prometheus", "Grafana", "CI/CD",
+    "Indexers", "Cross-chain", "LayerZero", "Gnosis Safe",
+    "Ethers.js", "Slither", "Yul", "Echidna"
+  ],
+  "experience_years": 6,
+  "summary": "Senior Backend & Blockchain Engineer with 6+ years in software engineering and 5+ years in blockchain and backend. Specialise in high-performance Go backends and production-grade smart contracts. Build the full stack: L2/RaaS platforms, EVM indexers, relayers, P2P systems in Go, and DeFi protocols, on-chain security, cross-chain integrations in Solidity. Architected rollup lifecycles, built reorg-safe indexers and real-time matching engines (500+ trades/sec), and deployed contracts for perpetual DEXs, reputation systems, and RaaS verification. Upstream contributor to Geth and Foundry.",
+  "preferred_roles": [
+    "Senior Backend Engineer",
+    "Senior Blockchain Developer",
+    "Blockchain Engineer",
+    "Smart Contract Developer",
+    "Protocol Engineer",
+    "Go Backend Engineer",
+    "DeFi Engineer",
+    "L2/Infrastructure Engineer"
+  ],
+  "min_salary": null,
+  "exclude_companies": [],
+  "exclude_keywords": ["junior", "intern", "10+ years", "principal", "staff"],
+
+  "resume_bullets": {
+    "contact": {
+      "location": "Bangalore, India (5:30 UTC) — Remote",
+      "github": "github.com/shailendrasingh",
+      "linkedin": "linkedin.com/in/shailendrasingh"
+    },
+    "education": [
+      "Blockchain Engineering Fellow, RareSkills (2023) — Yul, gas optimisation, smart contract security, advanced patterns",
+      "B.E. Computer Science, DAVV Indore (2015–2019)"
+    ],
+    "open_source": [
+      "Foundry (Paradigm): contributed to forge/cast tooling — EVM execution traces and state-test simulation accuracy",
+      "Go-Ethereum (Geth): patches for RPC-client handling and event indexing"
+    ],
+    "experience": [
+      {
+        "title": "Senior Blockchain Developer",
+        "company": "Tokamak Network",
+        "period": "July 2024 – Present",
+        "bullets": [
+          "Led team of 3 as lead developer/architect for Tokamak Rollup Hub (TRH): modular RaaS with one-click L2 deployment",
+          "Built TRH-SDK in Golang — CLI/SDK for full L2 rollup lifecycle (deploy, TON staking registration, monitoring)",
+          "Designed and deployed L2 chain verification contract (Gnosis Safe multisig) for decentralised rollup configuration and bytecode integrity",
+          "Built on-chain vouching and reputation logic for Project Sybil with batch transaction flows (35% gas reduction for identity updates)",
+          "Implemented Prometheus/Grafana monitoring with custom indexers for L2 state root proposals and sequencer health",
+          "Built Backup Manager for TRH (state/DB backups and restore); TRH-Platform backend and dashboard"
+        ]
+      },
+      {
+        "title": "Core Blockchain Developer",
+        "company": "Blockswap Labs",
+        "period": "Dec 2022 – July 2024",
+        "bullets": [
+          "Developed MEV-Plus in Go to improve validator competitiveness; P2P gossip optimisations achieved 20% throughput improvement",
+          "Architected SQL-powered data pipeline and indexing for Ethereum validator performance; real-time insights via gRPC API",
+          "Orchestrated AWS Lambda for data extraction and analysis; built CLI tools and gRPC interfaces for cross-component communication",
+          "Upstream contributor to Geth (RPC/indexing) and Foundry/OpenZeppelin (EVM simulation, security patterns)"
+        ]
+      },
+      {
+        "title": "Blockchain Developer",
+        "company": "Zerolend",
+        "period": "Dec 2020 – Dec 2022",
+        "bullets": [
+          "Built production-grade EVM indexer in Go (reorg-safe, Planner/Fetcher/Arbiter pipeline) — 3x faster than subgraph-style indexing",
+          "Built relayer service in Golang with real-time matching engine processing 500+ trades/second",
+          "Deployed Solidity contracts for perpetual DEX (liquidations, PnL, fund management); Go watchers on Ethereum and Arbitrum",
+          "Implemented event watchers for Ethereum and Arbitrum to monitor contract events and ensure reliable order flows",
+          "Testing and deployment with Hardhat and Foundry; unit and integration tests for DeFi and liquidation scenarios"
+        ]
+      }
+    ],
+    "projects": [
+      "Production-Grade EVM Indexer (Go): config-driven, reorg-safe, Planner/Fetcher/Arbiter pipeline, pluggable Postgres sink, multi-chain",
+      "Cross-Chain L3 Launchpad: Uniswap v3 fork with L3 accounting and cross-chain liquidity (Debridge, 1inch)",
+      "Project Sybil: on-chain reputation engine, vouching logic, ERC-721 soulbound tokens, Gnosis Safe batch flows",
+      "RWA Tokenization: ERC-7518-style contracts and cross-chain L3 launchpad"
+    ]
+  }
+}
