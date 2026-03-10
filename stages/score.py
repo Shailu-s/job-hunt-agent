@@ -1,12 +1,13 @@
 """
-Stage 2: AI Scoring
+Stage 2: AI Scoring + Cover Letters
 
 Scores every job 1-5 stars using claude-haiku (cheapest model).
-Output per job: score + one-sentence reason. That's it.
-NO cover letters, NO resumes generated here — that's Stage 3.
+Output per job: score + one-sentence reason.
+For P1 and P2 jobs: also generates a short cover letter (~150 words).
 
-Cost: ~80 input tokens + ~30 output tokens per job via haiku.
-~85 jobs = ~$0.01 per full run.
+Cost: ~80 input tokens + ~30 output tokens per job for scoring via haiku.
+      ~300 tokens per cover letter (P1/P2 only) via haiku.
+~85 jobs total = ~$0.01-0.03 per full run.
 """
 
 import json
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 MODEL      = "claude-haiku-4-5-20251001"
 MAX_TOKENS = 60   # score JSON is tiny: {"score":5,"reason":"...20 words..."}
+COVER_MAX_TOKENS = 300
 
 SCORE_PROMPT = """\
 You are a strict job-fit evaluator. Score how well this candidate fits the job.
@@ -46,6 +48,14 @@ Return ONLY this JSON, nothing else:
 
 5=near-perfect match | 4=strong, minor gaps | 3=partial | 2=weak | 1=not relevant
 Score 4+ only if candidate genuinely has the core skills required."""
+
+COVER_LETTER_PROMPT = """\
+Write a 3-paragraph cover letter (max 150 words) for:
+Candidate: {name}, Senior Backend & Blockchain Engineer, 6+ years
+Job: {title} at {company}
+Job description: {description}
+
+Rules: Address "Dear Hiring Manager,". Para 1: specific excitement about role. Para 2: 2 relevant achievements. Para 3: call to action. No filler, no date, sign off as "{name}"."""
 
 
 def _slim(profile: dict) -> dict:
@@ -103,6 +113,26 @@ def _heuristic_score(job: dict, profile: dict) -> tuple[int, str]:
     return score, reason
 
 
+def _generate_cover_letter(client: anthropic.Anthropic, job: dict, name: str) -> str:
+    """Generate a short cover letter for a P1/P2 job using haiku."""
+    prompt = COVER_LETTER_PROMPT.format(
+        name=name,
+        title=job.get("title", ""),
+        company=job.get("company", ""),
+        description=(job.get("description", "") or "")[:600],
+    )
+    try:
+        resp = client.messages.create(
+            model=MODEL,
+            max_tokens=COVER_MAX_TOKENS,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return resp.content[0].text.strip()
+    except Exception as e:
+        logger.warning("Cover letter generation failed for '%s': %s", job.get("title", ""), e)
+        return ""
+
+
 def score_jobs(
     jobs: list[dict],
     profile: dict,
@@ -110,14 +140,15 @@ def score_jobs(
     use_llm: bool = True,
 ) -> list[dict]:
     """
-    Score all jobs. Returns all jobs enriched with:
-      ai_score (1-5), match_reason (str), priority (P1/P2/P3/skip)
-    No cover letters or resumes — those are generated separately in Stage 3.
+    Score all jobs and generate cover letters for P1/P2.
+    Returns all jobs enriched with:
+      ai_score (1-5), match_reason (str), priority (P1/P2/P3/skip), cover_letter (str)
     """
     client = None
     if use_llm:
         client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
     slim = _slim(profile)
+    name = profile.get("name", "")
     scored = []
     errors = 0
 
@@ -159,17 +190,26 @@ def score_jobs(
             errors += 1
             continue
 
+        priority = _to_priority(score)
         job["ai_score"]     = score
         job["match_reason"] = reason
-        job["priority"]     = _to_priority(score)
-        job["cover_letter"] = ""   # filled later in Stage 3 if requested
-        job["resume"]       = ""   # filled later in Stage 3 if requested
+        job["priority"]     = priority
+        job["cover_letter"] = ""
 
-        logger.info("  %s (%d★) — %s", job["priority"], score, reason[:70])
-        scored.append(job)
+        logger.info("  %s (%d★) — %s", priority, score, reason[:70])
 
-        if use_llm and i < len(jobs) - 1:
+        # Generate cover letter for P1/P2 jobs only
+        if use_llm and priority in ("P1", "P2"):
+            logger.info("  Generating cover letter for %s job...", priority)
+            job["cover_letter"] = _generate_cover_letter(client, job, name)
+            if job["cover_letter"]:
+                logger.info("  Cover letter generated (%d chars)", len(job["cover_letter"]))
+            if i < len(jobs) - 1:
+                time.sleep(0.3)
+        elif use_llm and i < len(jobs) - 1:
             time.sleep(0.3)
+
+        scored.append(job)
 
     p1 = sum(1 for j in scored if j["priority"] == "P1")
     p2 = sum(1 for j in scored if j["priority"] == "P2")
