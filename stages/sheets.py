@@ -5,7 +5,7 @@ Skips URLs already in the sheet (duplicate prevention).
 
 Column layout:
 A: Priority | B: Job Title | C: Company | D: Source | E: Job URL
-F: AI Score | G: Match Reason | H: Cover Letter | I: Date Found | J: Status
+F: AI Score | G: Match Reason | H: Cover Letter | I: Date Posted | J: Date Found | K: Status
 """
 
 import logging
@@ -21,7 +21,7 @@ SCOPES      = ["https://www.googleapis.com/auth/spreadsheets"]
 SHEET_NAME  = "Sheet1"
 HEADER      = [
     "Priority", "Job Title", "Company", "Source", "Job URL",
-    "AI Score", "Match Reason", "Cover Letter", "Date Found", "Status",
+    "AI Score", "Match Reason", "Cover Letter", "Date Posted", "Date Found", "Status",
 ]
 
 
@@ -114,6 +114,7 @@ def push_to_sheets(
             f"{job.get('ai_score', '')}★",
             job.get("match_reason", ""),
             job.get("cover_letter", ""),      # full cover letter text, no truncation
+            job.get("date_posted", ""),       # real post date (staleness visible in sheet)
             today,
             "To Apply",
         ])
@@ -124,7 +125,7 @@ def push_to_sheets(
 
     svc.spreadsheets().values().append(
         spreadsheetId=sheet_id,
-        range=f"{SHEET_NAME}!A:J",
+        range=f"{SHEET_NAME}!A:K",
         valueInputOption="RAW",
         insertDataOption="INSERT_ROWS",
         body={"values": rows},
