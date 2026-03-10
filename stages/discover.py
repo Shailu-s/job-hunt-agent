@@ -297,12 +297,24 @@ def _parse_web3career_page(soup: BeautifulSoup, tag: str) -> list[dict]:
         rel_url = link_tag.get("href", "")
         url = f"{WEB3_CAREER_BASE}{rel_url}" if rel_url.startswith("/") else rel_url
 
-        company = cells[1].get_text(strip=True) if len(cells) > 1 else "Unknown"
-        location = cells[3].get_text(strip=True) if len(cells) > 3 else ""
+        company   = cells[1].get_text(strip=True) if len(cells) > 1 else "Unknown"
+        location  = cells[3].get_text(strip=True) if len(cells) > 3 else ""
         tags_text = cells[5].get_text(strip=True) if len(cells) > 5 else ""
 
-        # Build a lightweight description from tags + location (no per-job fetch)
         description = f"Tags: {tags_text}. Location: {location}."
+
+        # Parse exact date from <time datetime="2026-03-09 05:03:09+07:00"> in cell[2]
+        date_posted = None
+        if len(cells) > 2:
+            time_tag = cells[2].find("time")
+            if time_tag and time_tag.get("datetime"):
+                try:
+                    dt_str = time_tag["datetime"].strip()
+                    from datetime import datetime as _dt
+                    dt = _dt.fromisoformat(dt_str)
+                    date_posted = dt.strftime("%Y-%m-%d")
+                except Exception:
+                    pass
 
         jobs.append(
             _normalize_job(
@@ -311,7 +323,7 @@ def _parse_web3career_page(soup: BeautifulSoup, tag: str) -> list[dict]:
                 url=url,
                 description=description,
                 source="web3career",
-                date_posted=None,  # web3.career shows relative time, not a date
+                date_posted=date_posted,
             )
         )
     return jobs
