@@ -19,43 +19,32 @@ import anthropic
 
 logger = logging.getLogger(__name__)
 
-MODEL      = "claude-haiku-4-5-20251001"
-MAX_TOKENS = 60   # score JSON is tiny: {"score":5,"reason":"...20 words..."}
-COVER_MAX_TOKENS = 300
+MODEL            = "claude-haiku-4-5-20251001"
+MAX_TOKENS       = 60    # score JSON: {"score":5,"reason":"...20 words..."}
+COVER_MAX_TOKENS = 220   # ~150 words cover letter
+DESC_CHARS       = 300   # job description chars sent to AI (was 600, cut in half)
 
 SCORE_PROMPT = """\
-You are a strict job-fit evaluator. Score how well this candidate fits the job.
+Score job fit. Candidate: Senior Backend+Blockchain Engineer, 6yrs, expert Golang+Solidity.
+Skills: {skills}
 
-Candidate:
-Name: {name} | Title: {current_title} | Experience: {experience_years} years
-Core skills: {skills}
-Preferred roles: {preferred_roles}
-
-IMPORTANT:
-- Candidate is a strong backend engineer (Golang) AND blockchain engineer — both are genuine skills
-- Pure Golang/backend role = good fit even without blockchain
-- Blockchain/web3/DeFi/smart contract role = great fit
-- Penalise only if role requires completely different primary stack (PHP, Java, Ruby, .NET, mobile, frontend, ML/AI)
-- Penalise if role is management, sales, design, or non-engineering
-
-Job:
-Title: {title}
-Company: {company}
+Job: {title} at {company}
 Description: {description}
 
-Return ONLY this JSON, nothing else:
-{{"score": <1-5>, "reason": "<one sentence, max 20 words>"}}
+Rules: 5=perfect(core skills match exactly) 4=strong(minor gap) 3=partial 2=weak 1=irrelevant
+Give 5 ONLY if job directly needs Golang OR Solidity/EVM/blockchain.
+Give 4 if strong overlap but 1-2 gaps.
+Give 3 if partial (e.g. Rust-only, Python-only with some blockchain).
+Penalise: wrong stack(PHP/Java/Ruby/.NET/mobile/frontend/ML), management, sales, non-engineering.
 
-5=near-perfect match | 4=strong, minor gaps | 3=partial | 2=weak | 1=not relevant
-Score 4+ only if candidate genuinely has the core skills required."""
+Return ONLY: {{"score":<1-5>,"reason":"<max 15 words>"}}"""
 
 COVER_LETTER_PROMPT = """\
-Write a 3-paragraph cover letter (max 150 words) for:
-Candidate: {name}, Senior Backend & Blockchain Engineer, 6+ years
-Job: {title} at {company}
-Job description: {description}
-
-Rules: Address "Dear Hiring Manager,". Para 1: specific excitement about role. Para 2: 2 relevant achievements. Para 3: call to action. No filler, no date, sign off as "{name}"."""
+Cover letter, 3 short paragraphs, max 120 words total.
+Candidate: {name}, Senior Backend & Blockchain Engineer, 6+ years Golang+Solidity.
+Role: {title} at {company}. {description}
+Start: "Dear Hiring Manager,". Para1: why this role. Para2: one relevant achievement. Para3: call to action.
+End: "Sincerely,\\n{name}". No date. No filler."""
 
 
 def _slim(profile: dict) -> dict:
@@ -113,13 +102,35 @@ def _heuristic_score(job: dict, profile: dict) -> tuple[int, str]:
     return score, reason
 
 
+def _apply_staleness(job: dict, priority: str) -> str:
+    """Demote jobs older than 60 days by one priority level."""
+    from datetime import datetime, timezone
+    date_str = job.get("date_posted") or job.get("date_found", "")
+    if not date_str:
+        return priority
+    try:
+        posted = datetime.fromisoformat(str(date_str).replace("Z", "+00:00"))
+        if posted.tzinfo is None:
+            posted = posted.replace(tzinfo=timezone.utc)
+        age_days = (datetime.now(timezone.utc) - posted).days
+        if age_days > 60:
+            demotion = {"P1": "P2", "P2": "P3", "P3": "skip"}
+            new_p = demotion.get(priority, priority)
+            if new_p != priority:
+                logger.info("  Demoted %s→%s (job posted %d days ago)", priority, new_p, age_days)
+            return new_p
+    except Exception:
+        pass
+    return priority
+
+
 def _generate_cover_letter(client: anthropic.Anthropic, job: dict, name: str) -> str:
     """Generate a short cover letter for a P1/P2 job using haiku."""
     prompt = COVER_LETTER_PROMPT.format(
         name=name,
         title=job.get("title", ""),
         company=job.get("company", ""),
-        description=(job.get("description", "") or "")[:600],
+        description=(job.get("description", "") or "")[:DESC_CHARS],
     )
     try:
         resp = client.messages.create(
@@ -170,7 +181,7 @@ def score_jobs(
                     preferred_roles=slim["preferred_roles"],
                     title=job["title"],
                     company=job["company"],
-                    description=job.get("description", "")[:600],
+                    description=job.get("description", "")[:DESC_CHARS],
                 )
                 resp = client.messages.create(
                     model=MODEL,
@@ -191,6 +202,10 @@ def score_jobs(
             continue
 
         priority = _to_priority(score)
+
+        # Demote stale jobs (older than 60 days) by one priority level
+        priority = _apply_staleness(job, priority)
+
         job["ai_score"]     = score
         job["match_reason"] = reason
         job["priority"]     = priority
@@ -198,15 +213,13 @@ def score_jobs(
 
         logger.info("  %s (%d★) — %s", priority, score, reason[:70])
 
-        # Generate cover letter for P1/P2 jobs only
-        if use_llm and priority in ("P1", "P2"):
-            logger.info("  Generating cover letter for %s job...", priority)
+        # Generate cover letter for P1 jobs only (5★) — cost saving
+        if use_llm and priority == "P1":
+            logger.info("  Generating cover letter...")
             job["cover_letter"] = _generate_cover_letter(client, job, name)
             if job["cover_letter"]:
-                logger.info("  Cover letter generated (%d chars)", len(job["cover_letter"]))
-            if i < len(jobs) - 1:
-                time.sleep(0.3)
-        elif use_llm and i < len(jobs) - 1:
+                logger.info("  Cover letter: %d chars", len(job["cover_letter"]))
+        if use_llm and i < len(jobs) - 1:
             time.sleep(0.3)
 
         scored.append(job)
