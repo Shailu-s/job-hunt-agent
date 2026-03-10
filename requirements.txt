@@ -9,9 +9,6 @@ anthropic>=0.39.0
 google-api-python-client>=2.100.0
 google-auth>=2.25.0
 
-# PDF generation
-reportlab>=4.0.0
-
 # Config & environment
 python-dotenv>=1.0.0
 PyYAML>=6.0.0

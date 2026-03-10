@@ -3,11 +3,8 @@
 Job Hunt Agent — Main Orchestrator
 
 Stage 1: Discover  — scrape + prefilter jobs (no API cost)
-Stage 2: Score     — haiku scores all jobs 1-5★, score+reason only (~$0.01/run)
-Stage 3: Docs      — resume + cover letter for top N jobs only (~$0.006/job)
-Stage 4: Sheets    — push ALL scored jobs sorted by priority
-
-Default: top 10 jobs get docs. Override with --top-n.
+Stage 2: Score     — haiku scores all jobs 1-5★, generates cover letters for P1/P2 (~$0.02-0.05/run)
+Stage 3: Sheets    — push ALL scored jobs (P1/P2/P3) sorted by priority
 """
 
 import argparse
@@ -21,8 +18,6 @@ from dotenv import load_dotenv
 
 from stages.discover import discover_jobs
 from stages.score import score_jobs
-from stages.generate_docs import generate_docs
-from stages.google_docs import publish_docs_to_google
 from stages.sheets import push_to_sheets
 
 
@@ -117,8 +112,6 @@ def load_offline_test_jobs() -> list[dict]:
 
 def run(
     dry_run: bool = False,
-    top_n: int = 10,
-    offset: int = 0,
     no_llm: bool = False,
     offline_test_data: bool = False,
 ):
@@ -129,7 +122,7 @@ def run(
     start = datetime.now(timezone.utc)
     logger.info("=" * 60)
     logger.info("Job Hunt Agent — %s", start.strftime("%Y-%m-%d %H:%M UTC"))
-    logger.info("Mode: %s | Top-N docs: %d", "DRY RUN" if dry_run else "LIVE", top_n)
+    logger.info("Mode: %s", "DRY RUN" if dry_run else "LIVE")
     logger.info("=" * 60)
 
     profile = load_profile()
@@ -138,7 +131,7 @@ def run(
         logger.error("ANTHROPIC_API_KEY not set.")
         sys.exit(1)
     if no_llm:
-        logger.info("LLM API disabled: using offline heuristic scoring and skipping doc generation.")
+        logger.info("LLM API disabled: using offline heuristic scoring, no cover letters.")
 
     # ------------------------------------------------------------------
     # Stage 1: Discover
@@ -168,9 +161,9 @@ def run(
         return
 
     # ------------------------------------------------------------------
-    # Stage 2: Score ALL jobs (haiku, score+reason only, no docs)
+    # Stage 2: Score ALL jobs + cover letters for P1/P2
     # ------------------------------------------------------------------
-    logger.info("\n--- Stage 2: SCORE ---")
+    logger.info("\n--- Stage 2: SCORE + COVER LETTERS ---")
     scored = score_jobs(jobs, profile, api_key=api_key, use_llm=not no_llm)
     _persist_stage_artifacts(logger, "scored_jobs", scored)
 
@@ -184,49 +177,21 @@ def run(
     logger.info("P1=%d  P2=%d  P3=%d  skip=%d", len(p1), len(p2), len(p3), len(skip))
 
     # ------------------------------------------------------------------
-    # Stage 3: Generate resume + cover letter for top N only
+    # Stage 3: Push ALL (P1/P2/P3) to Sheets, sorted by priority
     # ------------------------------------------------------------------
-    logger.info("\n--- Stage 3: GENERATE DOCS (top %d, offset %d) ---", top_n, offset)
-    if dry_run:
-        logger.info("[DRY RUN] Skipping doc generation")
-        docs_done = []
-    elif no_llm:
-        logger.info("[NO LLM] Skipping doc generation")
-        docs_done = []
-    else:
-        docs_done = generate_docs(scored, profile, top_n=top_n, offset=offset, api_key=api_key)
-        logger.info("Generated docs for %d jobs", len(docs_done))
-
-    # ------------------------------------------------------------------
-    # Stage 3.5: Publish docs to Google Docs (fallback-safe)
-    # ------------------------------------------------------------------
-    logger.info("\n--- Stage 3.5: PUBLISH TO GOOGLE DOCS ---")
-    docs_published = 0
-    if dry_run:
-        logger.info("[DRY RUN] Skipping Google Docs publishing")
-    elif not docs_done:
-        logger.info("No generated docs to publish")
-    else:
-        docs_published = publish_docs_to_google(docs_done, profile=profile)
-        logger.info("Published Google Docs for %d jobs", docs_published)
-
-    # ------------------------------------------------------------------
-    # Stage 4: Push current batch to Sheets
-    # ------------------------------------------------------------------
-    logger.info("\n--- Stage 4: PUSH TO SHEETS ---")
+    logger.info("\n--- Stage 3: PUSH TO SHEETS ---")
     sheet_id = os.getenv("GOOGLE_SHEET_ID", "")
-    jobs_for_sheet = docs_done if (not dry_run and not no_llm) else scored
     if dry_run:
-        logger.info("[DRY RUN] Would push %d jobs to Sheets", len(jobs_for_sheet))
-        for j in jobs_for_sheet[:5]:
-            stars = "★" * j["ai_score"] + "☆" * (5 - j["ai_score"])
-            logger.info("  [%s] %s %s @ %s", j["priority"], stars, j["title"], j["company"])
-        if len(jobs_for_sheet) > 5:
-            logger.info("  ... and %d more", len(jobs_for_sheet) - 5)
+        logger.info("[DRY RUN] Would push %d jobs to Sheets", len(scored))
+        for j in scored[:5]:
+            stars = "★" * j.get("ai_score", 0) + "☆" * (5 - j.get("ai_score", 0))
+            logger.info("  [%s] %s %s @ %s", j.get("priority"), stars, j.get("title"), j.get("company"))
+        if len(scored) > 5:
+            logger.info("  ... and %d more", len(scored) - 5)
     elif not sheet_id or sheet_id == "your_google_sheet_id_here":
         logger.warning("GOOGLE_SHEET_ID not configured — skipping Sheets push")
     else:
-        added = push_to_sheets(jobs_for_sheet, sheet_id=sheet_id)
+        added = push_to_sheets(scored, sheet_id=sheet_id)
         logger.info("Pushed %d new rows to Google Sheets", added)
 
     # ------------------------------------------------------------------
@@ -240,8 +205,6 @@ def run(
     logger.info("  P1 (5★)    : %d", len(p1))
     logger.info("  P2 (4★)    : %d", len(p2))
     logger.info("  P3 (3★)    : %d  (logged only)", len(p3))
-    logger.info("  Docs made  : %d jobs (top %d from offset %d)", len(docs_done), top_n, offset)
-    logger.info("  Docs gdoc  : %d jobs", docs_published)
     logger.info("  Duration   : %.1fs", elapsed)
     logger.info("=" * 60)
 
@@ -249,20 +212,14 @@ def run(
 def main():
     parser = argparse.ArgumentParser(description="AI Job Hunt Agent")
     parser.add_argument("--dry-run", action="store_true",
-                        help="Score but skip doc generation and Sheets write")
-    parser.add_argument("--top-n", type=int, default=10,
-                        help="Generate docs for top N jobs (default: 10)")
-    parser.add_argument("--offset", type=int, default=0,
-                        help="Start index in P1/P2 pool for doc generation (default: 0)")
+                        help="Score but skip Sheets write")
     parser.add_argument("--no-llm", action="store_true",
-                        help="Disable Anthropic calls; use offline heuristic scoring and skip docs")
+                        help="Disable Anthropic calls; use offline heuristic scoring and skip cover letters")
     parser.add_argument("--offline-test-data", action="store_true",
                         help="Skip scraping and use local sample jobs for smoke testing")
     args = parser.parse_args()
     run(
         dry_run=args.dry_run,
-        top_n=args.top_n,
-        offset=max(0, args.offset),
         no_llm=args.no_llm,
         offline_test_data=args.offline_test_data,
     )
