@@ -7,3 +7,5 @@ token.json
 credentials_oauth.json
 agent.log
 *.log
+generated/
+Shailendra_2.pdf
