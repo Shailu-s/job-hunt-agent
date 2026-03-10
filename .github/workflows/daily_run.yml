@@ -1,0 +1,53 @@
+name: Daily Job Hunt
+
+on:
+  schedule:
+    # Run at 7am UTC every day
+    - cron: '0 7 * * *'
+  workflow_dispatch:  # Allow manual trigger
+
+jobs:
+  hunt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Decode Google credentials
+        run: |
+          echo "${{ secrets.GOOGLE_CREDENTIALS_JSON }}" | base64 -d > credentials.json
+
+      - name: Run Job Hunt Agent
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+        run: python agent.py
+
+      - name: Upload cover letters as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cover-letters-${{ github.run_number }}
+          path: generated/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload agent log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-log-${{ github.run_number }}
+          path: agent.log
+          if-no-files-found: ignore
+          retention-days: 7
