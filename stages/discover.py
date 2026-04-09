@@ -7,7 +7,6 @@ Sources:
   4. cryptojobslist      — RSS feed (no dates, all entries pass age filter)
   5. remote3.co          — RSS feed (/api/rss), dated entries
   6. cryptocurrencyjobs  — HTML scrape of /engineering/ page, relative dates
-  7. Hacker News         — monthly "Who is hiring?" RSS via hnrss.org
 
 After collecting, runs a two-pass relevance filter before returning:
   Pass A — title blocklist  : drop obvious non-engineering / wrong-level roles
@@ -427,7 +426,7 @@ def scrape_remoteok(tags: list[str] | None = None) -> list[dict]:
 # Source 4: cryptojobslist.com RSS
 # ---------------------------------------------------------------------------
 
-CRYPTO_RSS_URL = "https://api.cryptojobslist.com/rss.xml"
+CRYPTO_RSS_URL = "https://api.cryptojobslist.com/jobs.rss"
 
 
 def scrape_crypto_rss() -> list[dict]:
@@ -533,16 +532,13 @@ CRYPTOCURRENCYJOBS_BASE = "https://cryptocurrencyjobs.co"
 # Tag pages that match your skills — each is a separate listing page
 CRYPTOCURRENCYJOBS_TAGS = [
     "golang",
-    "go",
-    "full-stack-engineer",
     "solidity",
-    "blockchain",
     "web3",
+    "defi",
+    "ethereum",
+    "layer-2",
     "full-stack-developer",
     "smart-contracts",
-    "defi",
-    "backend",
-    "ethereum",
 ]
 
 
@@ -565,16 +561,18 @@ def scrape_cryptocurrencyjobs(tags: list[str] | None = None) -> list[dict]:
     """
     Scrape cryptocurrencyjobs.co tag-specific listing pages.
     HTML structure per job entry (inside <li>):
-        <a href="/<tag>/<slug>/"><h2>Job Title</h2></a>
-        <h3><a href="/startups/<company>/">Company</a></h3>
-        <div>6d</div>   ← relative date
-    Company is in <h3> sibling of the title link inside the same <li>.
+        <h3><a href="/engineering/<slug>/">Job Title</a></h3>   ← title
+        <h3><a href="/startups/<company>/">Company</a></h3>     ← company (second h3)
+        <div>6d</div>                                           ← relative date
     """
     if tags is None:
         tags = CRYPTOCURRENCYJOBS_TAGS
 
     jobs: list[dict] = []
     seen_urls: set[str] = set()
+
+    # Job links: <a href="/engineering/<slug>/"><h3>Title</h3></a>
+    _job_href_re = re.compile(r"^/engineering/[a-z0-9-]+/$")
 
     for tag in tags:
         url = f"{CRYPTOCURRENCYJOBS_BASE}/{tag}/"
@@ -584,36 +582,31 @@ def scrape_cryptocurrencyjobs(tags: list[str] | None = None) -> list[dict]:
             resp.raise_for_status()
             soup = BeautifulSoup(resp.text, "html.parser")
 
-            # Job title links wrap an <h2> — reliable selector across all tag pages
-            for link in soup.find_all("a", href=True):
-                if not link.find("h2"):
-                    continue
-
+            # Each job: <a href="/engineering/<slug>/"><h3>Title</h3></a> inside <li>
+            for link in soup.find_all("a", href=_job_href_re):
                 href = link.get("href", "")
-                job_url = f"{CRYPTOCURRENCYJOBS_BASE}{href}" if href.startswith("/") else href
+                job_url = f"{CRYPTOCURRENCYJOBS_BASE}{href}"
                 if job_url in seen_urls:
                     continue
                 seen_urls.add(job_url)
 
-                title = link.find("h2").get_text(strip=True)
+                title = link.get_text(strip=True)
                 if not title:
                     continue
 
-                # Company is in <h3><a href="/startups/..."> — sibling inside same <li>
+                # Company: <h3><a href="/startups/<name>/">Company</a></h3> — sibling in <li>
                 company = "Unknown"
                 li = link.find_parent("li")
                 if li:
-                    h3 = li.find("h3")
-                    if h3:
-                        company_link = h3.find("a")
-                        if company_link:
-                            company = company_link.get_text(strip=True)
+                    startup_link = li.find("a", href=re.compile(r"^/startups/"))
+                    if startup_link:
+                        company = startup_link.get_text(strip=True)
 
-                # Date: <div> with exactly a relative date like "6d" or "2w"
+                # Date: <span> with relative date like "20d" or "2w" inside the <li>
                 date_posted = None
                 if li:
-                    for div in li.find_all("div"):
-                        text = div.get_text(strip=True)
+                    for span in li.find_all("span"):
+                        text = span.get_text(strip=True)
                         if re.match(r"^\d+[dw]$", text):
                             date_posted = _parse_relative_date(text)
                             break
@@ -634,112 +627,6 @@ def scrape_cryptocurrencyjobs(tags: list[str] | None = None) -> list[dict]:
             logger.error("cryptocurrencyjobs failed for tag=%s: %s", tag, e)
 
     logger.info("cryptocurrencyjobs: %d jobs across %d tags", len(jobs), len(tags))
-    return jobs
-
-
-# ---------------------------------------------------------------------------
-# Source 7: Hacker News "Who is hiring?" — hnrss.org RSS
-# ---------------------------------------------------------------------------
-
-HN_WHOISHIRING_RSS = "https://hnrss.org/whoishiring"
-
-# HN comment text is HTML — convert block tags to newlines, strip the rest
-_HTML_BLOCK_RE = re.compile(r"<(?:br\s*/?|/?p|/?li|/?div)[^>]*>", re.IGNORECASE)
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
-
-# HN has no tag pages — filter by keyword presence in full comment text
-_HN_KEYWORDS = [
-    "golang", "go ", "solidity", "blockchain", "web3", "defi",
-    "smart contract", "backend", "protocol", "ethereum", "evm",
-    "rust", "crypto", "layer 2", "l2", "geth", "grpc",
-    "full stack", "fullstack", "full-stack",
-    "distributed systems", "microservice","p2p",
-]
-
-
-def _strip_html(text: str) -> str:
-    text = _HTML_BLOCK_RE.sub("\n", text)
-    text = _HTML_TAG_RE.sub("", text)
-    return text.strip()
-
-
-def scrape_hn_whoishiring() -> list[dict]:
-    """
-    Parse the hnrss.org/whoishiring RSS feed — comments from the monthly
-    'Ask HN: Who is hiring?' thread.
-
-    Valid job posts use one of these first-line formats:
-        Format A: "Company | Location | Type | URL"
-        Format B: "Company (https://...) — Job Title"
-
-    Skips sub-thread replies that start with "Location:" and have no pipe
-    separator — those are location clarifications, not job posts.
-    """
-    jobs: list[dict] = []
-    logger.info("HN whoishiring: fetching RSS")
-    try:
-        feed = feedparser.parse(HN_WHOISHIRING_RSS)
-        skipped = 0
-        for entry in feed.entries:
-            raw_desc = entry.get("summary", entry.get("description", ""))
-            description = _strip_html(raw_desc).strip()
-
-            first_line = description.split("\n")[0].strip() if description else ""
-
-            # Skip sub-thread replies: "Location: X" with no pipe separator
-            if not first_line or (
-                first_line.lower().startswith("location:")
-                and "|" not in first_line
-            ):
-                skipped += 1
-                continue
-
-            # Keyword filter — drop posts with no relevant tech signal
-            desc_lower = description.lower()
-            if not any(kw in desc_lower for kw in _HN_KEYWORDS):
-                skipped += 1
-                continue
-
-            # Format A: "Company | Location | ..."  (most common)
-            if "|" in first_line:
-                parts = [p.strip() for p in first_line.split("|")]
-                company = parts[0]
-                title = f"{parts[0]} — {parts[1]}" if len(parts) >= 2 else parts[0]
-
-            # Format B: "Company (url) — Job Title"
-            elif " — " in first_line:
-                left, right = first_line.split(" — ", 1)
-                # Strip inline URLs like "(https://company.com)"
-                company = re.sub(r"\s*\(https?://[^)]+\)", "", left).strip()
-                title = right.strip()
-
-            else:
-                # Unrecognised format — use first 60 chars as both
-                company = first_line[:60]
-                title = first_line
-
-            # Clean company name (remove any leftover inline URLs)
-            company = re.sub(r"\s*\(https?://[^)]+\)", "", company).strip() or "Unknown"
-
-            url = entry.get("link", "")
-
-            published = None
-            if hasattr(entry, "published_parsed") and entry.published_parsed:
-                published = datetime(*entry.published_parsed[:6]).date()
-
-            jobs.append(
-                _normalize_job(
-                    title=title,
-                    company=company,
-                    url=url,
-                    description=description[:4000],
-                    source="hn_whoishiring",
-                    date_posted=published,
-                )
-            )
-        logger.info("HN whoishiring: %d entries kept, %d skipped", len(jobs), skipped)
-    except Exception as e:
-        logger.error("HN whoishiring RSS failed: %s", e)
     return jobs
 
 
@@ -860,11 +747,6 @@ def discover_jobs(
     cryptojobs_jobs = _filter_recent(scrape_cryptocurrencyjobs(tags=cryptocurrencyjobs_tags), niche_max_age)
     all_jobs.extend(cryptojobs_jobs)
     logger.info("cryptocurrencyjobs after age filter: %d", len(cryptojobs_jobs))
-
-    # 7. HN "Who is hiring?" RSS (dated, monthly thread — use niche age window)
-    hn_jobs = _filter_recent(scrape_hn_whoishiring(), niche_max_age)
-    all_jobs.extend(hn_jobs)
-    logger.info("HN whoishiring after age filter: %d", len(hn_jobs))
 
     raw_jobs = list(all_jobs)
 
