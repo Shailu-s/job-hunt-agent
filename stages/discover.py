@@ -1,10 +1,13 @@
 """
 Stage 1: Job Discovery
 Sources:
-  1. python-jobspy  — LinkedIn + Indeed, multi-region (USA / India / UAE)
-  2. web3.career    — HTML scrape, filtered by role tag (solidity, golang, defi, etc.)
-  3. remoteok.com   — free public JSON API, tagged by skill
-  4. cryptojobslist — RSS feed (no dates, all entries pass age filter)
+  1. python-jobspy       — LinkedIn + Indeed, multi-region (USA / India / UAE)
+  2. web3.career         — HTML scrape, filtered by role tag (solidity, golang, defi, etc.)
+  3. remoteok.com        — free public JSON API, tagged by skill
+  4. cryptojobslist      — RSS feed (no dates, all entries pass age filter)
+  5. remote3.co          — RSS feed (/api/rss), dated entries
+  6. cryptocurrencyjobs  — HTML scrape of /engineering/ page, relative dates
+  7. Hacker News         — monthly "Who is hiring?" RSS via hnrss.org
 
 After collecting, runs a two-pass relevance filter before returning:
   Pass A — title blocklist  : drop obvious non-engineering / wrong-level roles
@@ -310,8 +313,7 @@ def _parse_web3career_page(soup: BeautifulSoup, tag: str) -> list[dict]:
             if time_tag and time_tag.get("datetime"):
                 try:
                     dt_str = time_tag["datetime"].strip()
-                    from datetime import datetime as _dt
-                    dt = _dt.fromisoformat(dt_str)
+                    dt = datetime.fromisoformat(dt_str)
                     date_posted = dt.strftime("%Y-%m-%d")
                 except Exception:
                     pass
@@ -378,7 +380,7 @@ REMOTEOK_URL = "https://remoteok.com/api"
 def scrape_remoteok(tags: list[str] | None = None) -> list[dict]:
     """Fetch jobs from the remoteok.com public API for each tag."""
     if not tags:
-        tags = ["blockchain", "web3", "golang", "solidity", "defi"]
+        tags = ["blockchain", "web3", "golang", "solidity", "defi", "full-stack-developer","go","smart contract"]
 
     jobs: list[dict] = []
     seen_ids: set[str] = set()
@@ -425,7 +427,7 @@ def scrape_remoteok(tags: list[str] | None = None) -> list[dict]:
 # Source 4: cryptojobslist.com RSS
 # ---------------------------------------------------------------------------
 
-CRYPTO_RSS_URL = "https://cryptojobslist.com/rss"
+CRYPTO_RSS_URL = "https://api.cryptojobslist.com/rss.xml"
 
 
 def scrape_crypto_rss() -> list[dict]:
@@ -460,6 +462,288 @@ def scrape_crypto_rss() -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+# Source 5: remote3.co — RSS feed with keyword pre-filter
+# ---------------------------------------------------------------------------
+
+REMOTE3_RSS_URL = "https://www.remote3.co/api/rss"
+
+# Only keep RSS entries whose title contains at least one of these keywords.
+# Category pages on remote3 use JS rendering so RSS + pre-filter is the only option.
+_REMOTE3_KEYWORDS = [
+    "golang", "go ", "solidity", "blockchain", "web3", "defi",
+    "smart contract", "backend", "protocol", "ethereum", "evm",
+    "rust", "crypto", "layer 2", "l2", "geth", "grpc",
+    "full stack", "fullstack", "full-stack",
+    "distributed systems", "microservice","p2p",
+]
+
+
+def scrape_remote3_rss() -> list[dict]:
+    """
+    Parse the remote3.co RSS feed.
+    Title format: "Job Title at Company" — company extracted from the suffix.
+    pubDate is present in RFC 822 format.
+    Pre-filters by keyword so irrelevant roles (content creator, CPO, etc.) are
+    dropped before hitting the main relevance prefilter.
+    """
+    jobs: list[dict] = []
+    logger.info("remote3: fetching RSS")
+    try:
+        feed = feedparser.parse(REMOTE3_RSS_URL)
+        skipped = 0
+        for entry in feed.entries:
+            raw_title = entry.get("title", "")
+            title_lower = raw_title.lower()
+            if not any(kw in title_lower for kw in _REMOTE3_KEYWORDS):
+                skipped += 1
+                continue
+
+            # "Senior Engineer at Acme" → title="Senior Engineer", company="Acme"
+            if " at " in raw_title:
+                job_title, company = raw_title.rsplit(" at ", 1)
+            else:
+                job_title, company = raw_title, "Unknown"
+
+            published = None
+            if hasattr(entry, "published_parsed") and entry.published_parsed:
+                published = datetime(*entry.published_parsed[:6]).date()
+
+            jobs.append(
+                _normalize_job(
+                    title=job_title.strip(),
+                    company=company.strip(),
+                    url=entry.get("link", ""),
+                    description=entry.get("summary", ""),
+                    source="remote3",
+                    date_posted=published,
+                )
+            )
+        logger.info("remote3: %d entries kept, %d skipped by keyword filter", len(jobs), skipped)
+    except Exception as e:
+        logger.error("remote3 RSS failed: %s", e)
+    return jobs
+
+
+# ---------------------------------------------------------------------------
+# Source 6: cryptocurrencyjobs.co — tag-filtered HTML scrape
+# ---------------------------------------------------------------------------
+
+CRYPTOCURRENCYJOBS_BASE = "https://cryptocurrencyjobs.co"
+
+# Tag pages that match your skills — each is a separate listing page
+CRYPTOCURRENCYJOBS_TAGS = [
+    "golang",
+    "go",
+    "full-stack-engineer",
+    "solidity",
+    "blockchain",
+    "web3",
+    "full-stack-developer",
+    "smart-contracts",
+    "defi",
+    "backend",
+    "ethereum",
+]
+
+
+def _parse_relative_date(rel: str) -> str | None:
+    """
+    Convert relative date strings like '1d', '5d', '2w' to ISO date strings.
+    Returns None if unparseable.
+    """
+    rel = rel.strip().lower()
+    today = datetime.now(timezone.utc).date()
+    m = re.match(r"(\d+)([dw])", rel)
+    if not m:
+        return None
+    amount, unit = int(m.group(1)), m.group(2)
+    delta = timedelta(days=amount if unit == "d" else amount * 7)
+    return str(today - delta)
+
+
+def scrape_cryptocurrencyjobs(tags: list[str] | None = None) -> list[dict]:
+    """
+    Scrape cryptocurrencyjobs.co tag-specific listing pages.
+    HTML structure per job entry (inside <li>):
+        <a href="/<tag>/<slug>/"><h2>Job Title</h2></a>
+        <h3><a href="/startups/<company>/">Company</a></h3>
+        <div>6d</div>   ← relative date
+    Company is in <h3> sibling of the title link inside the same <li>.
+    """
+    if tags is None:
+        tags = CRYPTOCURRENCYJOBS_TAGS
+
+    jobs: list[dict] = []
+    seen_urls: set[str] = set()
+
+    for tag in tags:
+        url = f"{CRYPTOCURRENCYJOBS_BASE}/{tag}/"
+        logger.info("cryptocurrencyjobs: scraping tag=%s", tag)
+        try:
+            resp = requests.get(url, headers=_HEADERS, timeout=15)
+            resp.raise_for_status()
+            soup = BeautifulSoup(resp.text, "html.parser")
+
+            # Job title links wrap an <h2> — reliable selector across all tag pages
+            for link in soup.find_all("a", href=True):
+                if not link.find("h2"):
+                    continue
+
+                href = link.get("href", "")
+                job_url = f"{CRYPTOCURRENCYJOBS_BASE}{href}" if href.startswith("/") else href
+                if job_url in seen_urls:
+                    continue
+                seen_urls.add(job_url)
+
+                title = link.find("h2").get_text(strip=True)
+                if not title:
+                    continue
+
+                # Company is in <h3><a href="/startups/..."> — sibling inside same <li>
+                company = "Unknown"
+                li = link.find_parent("li")
+                if li:
+                    h3 = li.find("h3")
+                    if h3:
+                        company_link = h3.find("a")
+                        if company_link:
+                            company = company_link.get_text(strip=True)
+
+                # Date: <div> with exactly a relative date like "6d" or "2w"
+                date_posted = None
+                if li:
+                    for div in li.find_all("div"):
+                        text = div.get_text(strip=True)
+                        if re.match(r"^\d+[dw]$", text):
+                            date_posted = _parse_relative_date(text)
+                            break
+
+                jobs.append(
+                    _normalize_job(
+                        title=title,
+                        company=company,
+                        url=job_url,
+                        description="",
+                        source="cryptocurrencyjobs",
+                        date_posted=date_posted,
+                    )
+                )
+
+            time.sleep(0.5)
+        except Exception as e:
+            logger.error("cryptocurrencyjobs failed for tag=%s: %s", tag, e)
+
+    logger.info("cryptocurrencyjobs: %d jobs across %d tags", len(jobs), len(tags))
+    return jobs
+
+
+# ---------------------------------------------------------------------------
+# Source 7: Hacker News "Who is hiring?" — hnrss.org RSS
+# ---------------------------------------------------------------------------
+
+HN_WHOISHIRING_RSS = "https://hnrss.org/whoishiring"
+
+# HN comment text is HTML — convert block tags to newlines, strip the rest
+_HTML_BLOCK_RE = re.compile(r"<(?:br\s*/?|/?p|/?li|/?div)[^>]*>", re.IGNORECASE)
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+# HN has no tag pages — filter by keyword presence in full comment text
+_HN_KEYWORDS = [
+    "golang", "go ", "solidity", "blockchain", "web3", "defi",
+    "smart contract", "backend", "protocol", "ethereum", "evm",
+    "rust", "crypto", "layer 2", "l2", "geth", "grpc",
+    "full stack", "fullstack", "full-stack",
+    "distributed systems", "microservice","p2p",
+]
+
+
+def _strip_html(text: str) -> str:
+    text = _HTML_BLOCK_RE.sub("\n", text)
+    text = _HTML_TAG_RE.sub("", text)
+    return text.strip()
+
+
+def scrape_hn_whoishiring() -> list[dict]:
+    """
+    Parse the hnrss.org/whoishiring RSS feed — comments from the monthly
+    'Ask HN: Who is hiring?' thread.
+
+    Valid job posts use one of these first-line formats:
+        Format A: "Company | Location | Type | URL"
+        Format B: "Company (https://...) — Job Title"
+
+    Skips sub-thread replies that start with "Location:" and have no pipe
+    separator — those are location clarifications, not job posts.
+    """
+    jobs: list[dict] = []
+    logger.info("HN whoishiring: fetching RSS")
+    try:
+        feed = feedparser.parse(HN_WHOISHIRING_RSS)
+        skipped = 0
+        for entry in feed.entries:
+            raw_desc = entry.get("summary", entry.get("description", ""))
+            description = _strip_html(raw_desc).strip()
+
+            first_line = description.split("\n")[0].strip() if description else ""
+
+            # Skip sub-thread replies: "Location: X" with no pipe separator
+            if not first_line or (
+                first_line.lower().startswith("location:")
+                and "|" not in first_line
+            ):
+                skipped += 1
+                continue
+
+            # Keyword filter — drop posts with no relevant tech signal
+            desc_lower = description.lower()
+            if not any(kw in desc_lower for kw in _HN_KEYWORDS):
+                skipped += 1
+                continue
+
+            # Format A: "Company | Location | ..."  (most common)
+            if "|" in first_line:
+                parts = [p.strip() for p in first_line.split("|")]
+                company = parts[0]
+                title = f"{parts[0]} — {parts[1]}" if len(parts) >= 2 else parts[0]
+
+            # Format B: "Company (url) — Job Title"
+            elif " — " in first_line:
+                left, right = first_line.split(" — ", 1)
+                # Strip inline URLs like "(https://company.com)"
+                company = re.sub(r"\s*\(https?://[^)]+\)", "", left).strip()
+                title = right.strip()
+
+            else:
+                # Unrecognised format — use first 60 chars as both
+                company = first_line[:60]
+                title = first_line
+
+            # Clean company name (remove any leftover inline URLs)
+            company = re.sub(r"\s*\(https?://[^)]+\)", "", company).strip() or "Unknown"
+
+            url = entry.get("link", "")
+
+            published = None
+            if hasattr(entry, "published_parsed") and entry.published_parsed:
+                published = datetime(*entry.published_parsed[:6]).date()
+
+            jobs.append(
+                _normalize_job(
+                    title=title,
+                    company=company,
+                    url=url,
+                    description=description[:4000],
+                    source="hn_whoishiring",
+                    date_posted=published,
+                )
+            )
+        logger.info("HN whoishiring: %d entries kept, %d skipped", len(jobs), skipped)
+    except Exception as e:
+        logger.error("HN whoishiring RSS failed: %s", e)
+    return jobs
+
+
+# ---------------------------------------------------------------------------
 # Deduplication & age filter
 # ---------------------------------------------------------------------------
 
@@ -469,11 +753,9 @@ def _deduplicate(jobs: list[dict]) -> list[dict]:
     The same job often appears with different URLs when scraped across
     multiple regions (e.g. LinkedIn India vs LinkedIn USA).
     """
-    import re as _re
-
     def _key(job: dict) -> str:
-        title = _re.sub(r"[^a-z0-9]", "", job.get("title", "").lower())
-        company = _re.sub(r"[^a-z0-9]", "", job.get("company", "").lower())
+        title = re.sub(r"[^a-z0-9]", "", job.get("title", "").lower())
+        company = re.sub(r"[^a-z0-9]", "", job.get("company", "").lower())
         return f"{title}::{company}"
 
     seen_urls: set[str] = set()
@@ -541,10 +823,11 @@ def discover_jobs(
     with open(searches_path) as f:
         config = yaml.safe_load(f)
 
-    niche_max_age = config.get("niche_sources_max_age_hours", 720)
+    niche_max_age = config.get("niche_sources_max_age_hours", 240)
     remoteok_tags = config.get("remoteok_tags", ["blockchain", "web3", "golang", "solidity", "defi"])
     web3career_tags = config.get("web3career_tags", WEB3_CAREER_TAGS)
     web3career_pages = config.get("web3career_pages", 3)
+    cryptocurrencyjobs_tags = config.get("cryptocurrencyjobs_tags", CRYPTOCURRENCYJOBS_TAGS)
 
     all_jobs: list[dict] = []
 
@@ -558,7 +841,7 @@ def discover_jobs(
     all_jobs.extend(web3_jobs)
     logger.info("web3.career: %d", len(web3_jobs))
 
-    # 3. remoteok (30-day window for niche crypto/web3 listings)
+    # 3. remoteok (10-day window for niche crypto/web3 listings)
     remoteok_jobs = _filter_recent(scrape_remoteok(tags=remoteok_tags), niche_max_age)
     all_jobs.extend(remoteok_jobs)
     logger.info("RemoteOK after age filter: %d", len(remoteok_jobs))
@@ -567,6 +850,21 @@ def discover_jobs(
     crypto_jobs = scrape_crypto_rss()
     all_jobs.extend(crypto_jobs)
     logger.info("CryptoJobsList: %d", len(crypto_jobs))
+
+    # 5. remote3.co RSS (dated entries, use niche age window)
+    remote3_jobs = _filter_recent(scrape_remote3_rss(), niche_max_age)
+    all_jobs.extend(remote3_jobs)
+    logger.info("remote3 after age filter: %d", len(remote3_jobs))
+
+    # 6. cryptocurrencyjobs.co HTML scrape (tag-filtered, use niche age window)
+    cryptojobs_jobs = _filter_recent(scrape_cryptocurrencyjobs(tags=cryptocurrencyjobs_tags), niche_max_age)
+    all_jobs.extend(cryptojobs_jobs)
+    logger.info("cryptocurrencyjobs after age filter: %d", len(cryptojobs_jobs))
+
+    # 7. HN "Who is hiring?" RSS (dated, monthly thread — use niche age window)
+    hn_jobs = _filter_recent(scrape_hn_whoishiring(), niche_max_age)
+    all_jobs.extend(hn_jobs)
+    logger.info("HN whoishiring after age filter: %d", len(hn_jobs))
 
     raw_jobs = list(all_jobs)
 
