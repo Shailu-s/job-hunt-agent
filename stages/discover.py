@@ -174,6 +174,8 @@ def _normalize_job(
     description: str,
     source: str,
     date_posted: Any,
+    location: str = "",
+    is_remote: Any = None,
 ) -> dict:
     """Return a standardised job dict."""
     if isinstance(date_posted, str):
@@ -192,12 +194,75 @@ def _normalize_job(
         "url": str(url or "").strip(),
         "description": str(description or "").strip()[:4000],
         "source": source,
+        "location": str(location or "").strip(),
+        "is_remote": bool(is_remote) if is_remote is not None else False,
         "date_posted": (
             str(date_posted) if date_posted
             else str(datetime.now(timezone.utc).date())
         ),
         "_date_known": date_posted is not None,
     }
+
+
+# ---------------------------------------------------------------------------
+# Location filter — India-only office jobs, plus remote-from-anywhere
+# ---------------------------------------------------------------------------
+# Rule: keep a job if it is in India OR is remote OR its location is unknown.
+# Drop only jobs whose location clearly points to a non-India office.
+# Niche sources (web3.career / remoteok / cryptojobslist) carry no usable
+# location and are remote by nature, so they pass via "location_unknown".
+
+_INDIA_TERMS = [
+    "india", "bharat",
+    "bangalore", "bengaluru", "mumbai", "bombay", "delhi", "new delhi",
+    "gurugram", "gurgaon", "noida", "pune", "hyderabad", "chennai",
+    "kolkata", "calcutta", "ahmedabad", "indore", "bhopal", "jaipur",
+    "kochi", "cochin", "thiruvananthapuram", "trivandrum", "coimbatore",
+    "chandigarh", "mohali", "lucknow", "nagpur", "surat", "vadodara",
+    "visakhapatnam", "vizag", "mysore", "mysuru", "mangalore", "nashik",
+    "dehradun", "bhubaneswar", "guwahati", "raipur", "ranchi", "patna",
+    "karnataka", "maharashtra", "telangana", "tamil nadu", "kerala",
+    "gujarat", "haryana", "uttar pradesh", "rajasthan", "punjab", "ncr",
+    "west bengal", "madhya pradesh", "andhra pradesh", "odisha",
+]
+
+_REMOTE_TERMS = [
+    "remote", "work from home", "wfh", "anywhere", "fully remote",
+    "remote-first", "remote first",
+]
+
+
+def _passes_location(job: dict) -> tuple[bool, str]:
+    """
+    Keep India jobs, remote jobs, and jobs with unknown location.
+    Drop jobs that are clearly a non-India office.
+    """
+    loc = (job.get("location") or "").lower().strip()
+    title = (job.get("title") or "").lower()
+    desc = (job.get("description") or "")[:400].lower()
+    blob = f"{loc} {title} {desc}"
+
+    if job.get("is_remote"):
+        return True, "remote_flag"
+    if any(t in blob for t in _REMOTE_TERMS):
+        return True, "remote_text"
+    if not loc:
+        return True, "location_unknown"
+    if any(t in loc for t in _INDIA_TERMS):
+        return True, "india"
+    return False, f"foreign_office:{loc[:40]}"
+
+
+def location_filter(jobs: list[dict]) -> list[dict]:
+    """Keep India + remote + unknown-location jobs. Log what was dropped."""
+    kept, dropped = [], []
+    for job in jobs:
+        ok, reason = _passes_location(job)
+        (kept if ok else dropped).append(job if ok else (job["title"], job.get("location", ""), reason))
+    logger.info("Location filter: %d kept, %d dropped (from %d)", len(kept), len(dropped), len(jobs))
+    for title, loc, reason in dropped[:20]:
+        logger.debug("  dropped (loc): %s [%s] — %s", title, loc, reason)
+    return kept
 
 
 # ---------------------------------------------------------------------------
@@ -248,6 +313,8 @@ def scrape_jobspy(searches_path: str = "config/searches.yaml") -> list[dict]:
                             description=row.get("description", ""),
                             source=str(row.get("site", "jobspy")),
                             date_posted=row.get("date_posted"),
+                            location=row.get("location", ""),
+                            is_remote=row.get("is_remote"),
                         )
                     )
                 logger.info(
@@ -574,8 +641,11 @@ def discover_jobs(
     deduped_jobs = _deduplicate(all_jobs)
     logger.info("After dedup: %d", len(deduped_jobs))
 
+    # Location filter — India + remote + unknown only (drop foreign offices)
+    located_jobs = location_filter(deduped_jobs)
+
     # Relevance prefilter (A+B)
-    filtered_jobs = prefilter_jobs(deduped_jobs)
+    filtered_jobs = prefilter_jobs(located_jobs)
 
     raw_jobs = _strip_internal(raw_jobs)
     deduped_jobs = _strip_internal(deduped_jobs)
