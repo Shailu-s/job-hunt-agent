@@ -3,7 +3,7 @@
 Job Hunt Agent — Main Orchestrator
 
 Stage 1: Discover  — scrape + prefilter jobs (no API cost)
-Stage 2: Score     — haiku scores all jobs 1-5★, generates cover letters for P1/P2 (~$0.02-0.05/run)
+Stage 2: Score     — OpenAI scores all jobs 1-5★, generates cover letters for P1/P2 (~$0.02-0.05/run)
 Stage 3: Sheets    — push ALL scored jobs (P1/P2/P3) sorted by priority
 """
 
@@ -126,9 +126,9 @@ def run(
     logger.info("=" * 60)
 
     profile = load_profile()
-    api_key = os.getenv("ANTHROPIC_API_KEY")
+    api_key = os.getenv("OPENAI_API_KEY")
     if not no_llm and not api_key:
-        logger.error("ANTHROPIC_API_KEY not set.")
+        logger.error("OPENAI_API_KEY not set.")
         sys.exit(1)
     if no_llm:
         logger.info("LLM API disabled: using offline heuristic scoring, no cover letters.")
@@ -214,7 +214,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true",
                         help="Score but skip Sheets write")
     parser.add_argument("--no-llm", action="store_true",
-                        help="Disable Anthropic calls; use offline heuristic scoring and skip cover letters")
+                        help="Disable OpenAI calls; use offline heuristic scoring and skip cover letters")
     parser.add_argument("--offline-test-data", action="store_true",
                         help="Skip scraping and use local sample jobs for smoke testing")
     args = parser.parse_args()
