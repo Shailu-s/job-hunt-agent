@@ -12,7 +12,7 @@ creds = Credentials.from_service_account_file(
 svc = build("sheets", "v4", credentials=creds)
 
 result = svc.spreadsheets().values().get(
-    spreadsheetId=sheet_id, range="Sheet1!A1:K200"
+    spreadsheetId=sheet_id, range="Sheet1!A1:L200"
 ).execute()
 rows = result.get("values", [])
 
@@ -21,11 +21,11 @@ print(f"Header ({len(rows[0])} cols): {rows[0]}")
 print()
 
 for i, row in enumerate(rows[1:], 1):
-    while len(row) < 11:
+    while len(row) < 12:
         row.append("")
-    priority, title, company, source, url, score, reason, col8, col9, col10, col11 = row[:11]
+    priority, title, company, location, source, url, score, reason, col9, col10, col11, col12 = row[:12]
     # Figure out where cover letter actually is
-    cover_h = col8.strip()
-    print(f"[{i:03d}] {priority} {score} | cover_H={'YES' if cover_h else 'NO'} ({len(cover_h)}ch) | {title[:45]} @ {company[:20]}")
+    cover_i = col9.strip()
+    print(f"[{i:03d}] {priority} {score} | cover_I={'YES' if cover_i else 'NO'} ({len(cover_i)}ch) | {title[:45]} @ {company[:20]} | {location[:20]}")
     if url:
         print(f"       URL: {url[:80]}")

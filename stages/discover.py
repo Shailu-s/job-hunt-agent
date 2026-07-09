@@ -12,6 +12,7 @@ After collecting, runs a two-pass relevance filter before returning:
 """
 
 import logging
+import math
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -22,6 +23,8 @@ import requests
 import yaml
 from bs4 import BeautifulSoup
 from jobspy import scrape_jobs
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +35,24 @@ _HEADERS = {
         "Chrome/122.0.0.0 Safari/537.36"
     )
 }
+
+
+def _build_session() -> requests.Session:
+    session = requests.Session()
+    session.headers.update(_HEADERS)
+    retry = Retry(
+        total=3,
+        backoff_factor=1,
+        status_forcelist=[429, 500, 502, 503],
+        allowed_methods=["GET"],
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+
+_SESSION = _build_session()
 
 # ---------------------------------------------------------------------------
 # Relevance filter — Pass A (title blocklist) + Pass B (keyword scoring)
@@ -178,6 +199,16 @@ def _normalize_job(
     is_remote: Any = None,
 ) -> dict:
     """Return a standardised job dict."""
+    def _clean(value: Any, default: str = "") -> str:
+        if value is None:
+            return default
+        if isinstance(value, float) and math.isnan(value):
+            return default
+        text = str(value).strip()
+        if text.lower() == "nan":
+            return default
+        return text
+
     if isinstance(date_posted, str):
         try:
             date_posted = datetime.fromisoformat(
@@ -189,12 +220,12 @@ def _normalize_job(
         date_posted = date_posted.date()
 
     return {
-        "title": str(title or "").strip(),
-        "company": str(company or "Unknown").strip(),
-        "url": str(url or "").strip(),
-        "description": str(description or "").strip()[:4000],
+        "title": _clean(title),
+        "company": _clean(company, "Unknown"),
+        "url": _clean(url),
+        "description": _clean(description)[:4000],
         "source": source,
-        "location": str(location or "").strip(),
+        "location": _clean(location),
         "is_remote": bool(is_remote) if is_remote is not None else False,
         "date_posted": (
             str(date_posted) if date_posted
@@ -269,7 +300,7 @@ def location_filter(jobs: list[dict]) -> list[dict]:
 # Source 1: python-jobspy — LinkedIn + Indeed, multi-region
 # ---------------------------------------------------------------------------
 
-def scrape_jobspy(searches_path: str = "config/searches.yaml") -> list[dict]:
+def scrape_jobspy(searches_path: str = "config/searches.yaml", return_errors: bool = False):
     """
     Scrape jobs per search entry.  Each search may specify multiple
     {location, country_indeed} pairs (USA / India / UAE).
@@ -278,9 +309,10 @@ def scrape_jobspy(searches_path: str = "config/searches.yaml") -> list[dict]:
         config = yaml.safe_load(f)
 
     all_jobs: list[dict] = []
+    errors = 0
     for search in config.get("searches", []):
         term = search["term"]
-        sites = search.get("sites", ["linkedin", "indeed"])
+        default_sites = search.get("sites", ["linkedin", "indeed"])
         hours_old = search.get("hours_old", 48)
         results_wanted = search.get("results_per_site", 15)
 
@@ -291,9 +323,13 @@ def scrape_jobspy(searches_path: str = "config/searches.yaml") -> list[dict]:
         for loc_cfg in locations:
             location = loc_cfg["location"]
             country_indeed = loc_cfg.get("country_indeed", "USA")
+            sites = loc_cfg.get("sites", default_sites)
 
             logger.info("JobSpy: '%s' | %s | sites=%s", term, location, sites)
             try:
+                kwargs = {}
+                if "google" in sites:
+                    kwargs["google_search_term"] = f"{term} jobs remote"
                 df = scrape_jobs(
                     site_name=sites,
                     search_term=term,
@@ -302,6 +338,7 @@ def scrape_jobspy(searches_path: str = "config/searches.yaml") -> list[dict]:
                     results_wanted=results_wanted,
                     hours_old=hours_old,
                     country_indeed=country_indeed,
+                    **kwargs,
                 )
                 before = len(all_jobs)
                 for _, row in df.iterrows():
@@ -322,8 +359,11 @@ def scrape_jobspy(searches_path: str = "config/searches.yaml") -> list[dict]:
                     len(all_jobs) - before, term, location,
                 )
             except Exception as e:
+                errors += 1
                 logger.error("JobSpy failed for '%s' / %s: %s", term, location, e)
 
+    if return_errors:
+        return all_jobs, errors
     return all_jobs
 
 
@@ -399,7 +439,8 @@ def _parse_web3career_page(soup: BeautifulSoup, tag: str) -> list[dict]:
 def scrape_web3career(
     tags: list[str] | None = None,
     max_pages: int = 3,
-) -> list[dict]:
+    return_errors: bool = False,
+):
     """
     Scrape web3.career filtered listing pages.
     Paginates up to max_pages per tag.
@@ -409,6 +450,7 @@ def scrape_web3career(
         tags = WEB3_CAREER_TAGS
 
     all_jobs: list[dict] = []
+    errors = 0
 
     for tag in tags:
         logger.info("web3.career: scraping tag=%s (up to %d pages)", tag, max_pages)
@@ -417,7 +459,7 @@ def scrape_web3career(
         for page in range(1, max_pages + 1):
             url = f"{WEB3_CAREER_BASE}/{tag}?page={page}"
             try:
-                resp = requests.get(url, headers=_HEADERS, timeout=15)
+                resp = _SESSION.get(url, timeout=15)
                 resp.raise_for_status()
                 soup = BeautifulSoup(resp.text, "html.parser")
                 page_jobs = _parse_web3career_page(soup, tag)
@@ -426,13 +468,41 @@ def scrape_web3career(
                 tag_jobs.extend(page_jobs)
                 time.sleep(1)
             except Exception as e:
+                errors += 1
                 logger.error("web3.career failed for %s page %d: %s", tag, page, e)
                 break
 
-        logger.info("web3.career: %d jobs for tag=%s", len(tag_jobs), tag)
+        dated = sum(1 for job in tag_jobs if job.get("_date_known"))
+        logger.info("web3.career: %d jobs for tag=%s (%d dated)", len(tag_jobs), tag, dated)
         all_jobs.extend(tag_jobs)
 
+    if return_errors:
+        return all_jobs, errors
     return all_jobs
+
+
+def enrich_web3career_descriptions(jobs: list[dict], cap: int = 25) -> list[dict]:
+    enriched = 0
+    for job in jobs:
+        if enriched >= cap:
+            break
+        if job.get("source") != "web3career" or not job.get("url"):
+            continue
+        try:
+            resp = _SESSION.get(job["url"], timeout=15)
+            resp.raise_for_status()
+            soup = BeautifulSoup(resp.text, "html.parser")
+            for tag in soup(["script", "style", "noscript"]):
+                tag.decompose()
+            text = " ".join(soup.get_text(" ", strip=True).split())
+            if text:
+                job["description"] = text[:1500]
+                enriched += 1
+            time.sleep(1)
+        except Exception as e:
+            logger.debug("web3.career detail fetch failed for %s: %s", job.get("url", ""), e)
+    logger.info("web3.career descriptions enriched: %d", enriched)
+    return jobs
 
 
 # ---------------------------------------------------------------------------
@@ -442,21 +512,21 @@ def scrape_web3career(
 REMOTEOK_URL = "https://remoteok.com/api"
 
 
-def scrape_remoteok(tags: list[str] | None = None) -> list[dict]:
+def scrape_remoteok(tags: list[str] | None = None, return_errors: bool = False):
     """Fetch jobs from the remoteok.com public API for each tag."""
     if not tags:
         tags = ["blockchain", "web3", "golang", "solidity", "defi"]
 
     jobs: list[dict] = []
     seen_ids: set[str] = set()
+    errors = 0
 
     for tag in tags:
         logger.info("RemoteOK: fetching tag=%s", tag)
         try:
-            resp = requests.get(
+            resp = _SESSION.get(
                 REMOTEOK_URL,
                 params={"tag": tag},
-                headers=_HEADERS,
                 timeout=15,
             )
             resp.raise_for_status()
@@ -483,19 +553,104 @@ def scrape_remoteok(tags: list[str] | None = None) -> list[dict]:
             logger.info("RemoteOK: +%d for tag=%s", added, tag)
             time.sleep(0.5)
         except Exception as e:
+            errors += 1
             logger.error("RemoteOK failed for tag=%s: %s", tag, e)
 
+    if return_errors:
+        return jobs, errors
     return jobs
 
 
 # ---------------------------------------------------------------------------
-# Source 4: cryptojobslist.com RSS
+# Source 4: cryptocurrencyjobs.co — engineering listings
+# ---------------------------------------------------------------------------
+
+CRYPTOCURRENCYJOBS_BASE = "https://cryptocurrencyjobs.co"
+CRYPTOCURRENCYJOBS_PATHS = ["/engineering/"]
+
+
+def _relative_date(text: str):
+    text = text.strip().lower()
+    today = datetime.now(timezone.utc).date()
+    if text == "today":
+        return today
+    match = re.fullmatch(r"(\d+)([dw])", text)
+    if not match:
+        return None
+    amount = int(match.group(1))
+    unit = match.group(2)
+    days = amount if unit == "d" else amount * 7
+    return today - timedelta(days=days)
+
+
+def scrape_cryptocurrencyjobs(
+    paths: list[str] | None = None,
+    return_errors: bool = False,
+):
+    if paths is None:
+        paths = CRYPTOCURRENCYJOBS_PATHS
+
+    jobs: list[dict] = []
+    errors = 0
+    seen_urls: set[str] = set()
+    for path in paths:
+        url = f"{CRYPTOCURRENCYJOBS_BASE}{path}"
+        logger.info("Cryptocurrency Jobs: fetching %s", url)
+        try:
+            resp = _SESSION.get(url, timeout=15)
+            resp.raise_for_status()
+            soup = BeautifulSoup(resp.text, "html.parser")
+            added = 0
+            for heading in soup.find_all("h2"):
+                link = heading.find("a", href=True)
+                if not link:
+                    continue
+                title = link.get_text(" ", strip=True)
+                href = link["href"]
+                job_url = f"{CRYPTOCURRENCYJOBS_BASE}{href}" if href.startswith("/") else href
+                if not title or job_url in seen_urls:
+                    continue
+                seen_urls.add(job_url)
+
+                company_tag = heading.find_next("h3")
+                company = company_tag.get_text(" ", strip=True) if company_tag else "Unknown"
+                parent_text = heading.parent.get_text(" ", strip=True) if heading.parent else title
+                date_posted = None
+                for token in parent_text.split():
+                    date_posted = _relative_date(token)
+                    if date_posted:
+                        break
+
+                jobs.append(
+                    _normalize_job(
+                        title=title,
+                        company=company,
+                        url=job_url,
+                        description=parent_text,
+                        source="cryptocurrencyjobs",
+                        date_posted=date_posted,
+                        is_remote="remote" in parent_text.lower(),
+                    )
+                )
+                added += 1
+            logger.info("Cryptocurrency Jobs: +%d for %s", added, path)
+        except Exception as e:
+            errors += 1
+            logger.error("Cryptocurrency Jobs failed for %s: %s", path, e)
+
+    if return_errors:
+        return jobs, errors
+    return jobs
+
+
+# ---------------------------------------------------------------------------
+# Source 5: cryptojobslist.com RSS
 # ---------------------------------------------------------------------------
 
 CRYPTO_RSS_URL = "https://cryptojobslist.com/rss"
 
 
-def scrape_crypto_rss() -> list[dict]:
+def scrape_crypto_rss(return_errors: bool = False):
     """
     Parse the CryptoJobsList RSS feed.
     NOTE: This feed publishes no dates — all entries get today's date and
@@ -503,6 +658,7 @@ def scrape_crypto_rss() -> list[dict]:
     roles; the relevance prefilter will clean out the non-tech ones.
     """
     jobs: list[dict] = []
+    errors = 0
     logger.info("CryptoJobsList: fetching RSS")
     try:
         feed = feedparser.parse(CRYPTO_RSS_URL)
@@ -520,9 +676,13 @@ def scrape_crypto_rss() -> list[dict]:
                     date_posted=published,
                 )
             )
-        logger.info("CryptoJobsList: %d entries", len(jobs))
+        dated = sum(1 for job in jobs if job.get("_date_known"))
+        logger.info("CryptoJobsList: %d entries (%d dated)", len(jobs), dated)
     except Exception as e:
+        errors += 1
         logger.error("CryptoJobsList RSS failed: %s", e)
+    if return_errors:
+        return jobs, errors
     return jobs
 
 
@@ -564,24 +724,25 @@ def _deduplicate(jobs: list[dict]) -> list[dict]:
     return unique
 
 
-def _filter_recent(jobs: list[dict], max_age_hours: int) -> list[dict]:
+def _filter_recent(jobs: list[dict], max_age_hours: int, unknown_date_policy: str = "keep") -> list[dict]:
     """
     Keep jobs posted within max_age_hours.
-    Jobs with _date_known=False (CryptoJobsList, web3.career) always pass —
-    their dates are unknown, not old.
+    Jobs with unknown dates follow unknown_date_policy: keep | drop.
     """
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).date()
     recent = []
     for job in jobs:
         if not job.get("_date_known", True):
-            recent.append(job)
+            if unknown_date_policy == "keep":
+                recent.append(job)
             continue
         try:
             posted = datetime.strptime(job["date_posted"], "%Y-%m-%d").date()
             if posted >= cutoff:
                 recent.append(job)
         except (ValueError, TypeError):
-            recent.append(job)
+            if unknown_date_policy == "keep":
+                recent.append(job)
     return recent
 
 
@@ -608,32 +769,88 @@ def discover_jobs(
     with open(searches_path) as f:
         config = yaml.safe_load(f)
 
-    niche_max_age = config.get("niche_sources_max_age_hours", 720)
+    niche_max_age = config.get("niche_sources_max_age_hours", 336)
+    unknown_date_policy = config.get("unknown_date_policy", "keep")
     remoteok_tags = config.get("remoteok_tags", ["blockchain", "web3", "golang", "solidity", "defi"])
     web3career_tags = config.get("web3career_tags", WEB3_CAREER_TAGS)
     web3career_pages = config.get("web3career_pages", 3)
+    cryptocurrencyjobs_paths = config.get("cryptocurrencyjobs_paths", CRYPTOCURRENCYJOBS_PATHS)
 
     all_jobs: list[dict] = []
+    source_summary = {
+        "jobspy": {"fetched": 0, "kept_after_age": 0, "errors": 0},
+        "web3career": {"fetched": 0, "kept_after_age": 0, "errors": 0},
+        "remoteok": {"fetched": 0, "kept_after_age": 0, "errors": 0},
+        "cryptocurrencyjobs": {"fetched": 0, "kept_after_age": 0, "errors": 0},
+        "cryptojobslist": {"fetched": 0, "kept_after_age": 0, "errors": 0},
+    }
 
     # 1. python-jobspy (LinkedIn + Indeed, multi-region, age-filtered strictly)
-    jobspy_jobs = _filter_recent(scrape_jobspy(searches_path), max_age_hours)
+    scraped_jobspy, jobspy_errors = scrape_jobspy(searches_path, return_errors=True)
+    jobspy_jobs = _filter_recent(scraped_jobspy, max_age_hours, unknown_date_policy)
+    source_summary["jobspy"] = {
+        "fetched": len(scraped_jobspy),
+        "kept_after_age": len(jobspy_jobs),
+        "errors": jobspy_errors,
+    }
     all_jobs.extend(jobspy_jobs)
     logger.info("JobSpy after age filter: %d", len(jobspy_jobs))
 
-    # 2. web3.career (no dates — passes age filter; niche source)
-    web3_jobs = scrape_web3career(tags=web3career_tags, max_pages=web3career_pages)
+    # 2. web3.career (niche source)
+    scraped_web3, web3_errors = scrape_web3career(
+        tags=web3career_tags,
+        max_pages=web3career_pages,
+        return_errors=True,
+    )
+    web3_jobs = _filter_recent(scraped_web3, niche_max_age, unknown_date_policy)
+    source_summary["web3career"] = {
+        "fetched": len(scraped_web3),
+        "kept_after_age": len(web3_jobs),
+        "errors": web3_errors,
+    }
     all_jobs.extend(web3_jobs)
     logger.info("web3.career: %d", len(web3_jobs))
 
-    # 3. remoteok (30-day window for niche crypto/web3 listings)
-    remoteok_jobs = _filter_recent(scrape_remoteok(tags=remoteok_tags), niche_max_age)
+    # 3. remoteok (niche age window for crypto/web3 listings)
+    scraped_remoteok, remoteok_errors = scrape_remoteok(tags=remoteok_tags, return_errors=True)
+    remoteok_jobs = _filter_recent(scraped_remoteok, niche_max_age, unknown_date_policy)
+    source_summary["remoteok"] = {
+        "fetched": len(scraped_remoteok),
+        "kept_after_age": len(remoteok_jobs),
+        "errors": remoteok_errors,
+    }
     all_jobs.extend(remoteok_jobs)
     logger.info("RemoteOK after age filter: %d", len(remoteok_jobs))
 
-    # 4. CryptoJobsList RSS (no dates — all pass)
-    crypto_jobs = scrape_crypto_rss()
+    # 4. Cryptocurrency Jobs engineering listings
+    scraped_cryptocurrencyjobs, cryptocurrencyjobs_errors = scrape_cryptocurrencyjobs(
+        paths=cryptocurrencyjobs_paths,
+        return_errors=True,
+    )
+    cryptocurrencyjobs = _filter_recent(
+        scraped_cryptocurrencyjobs,
+        niche_max_age,
+        unknown_date_policy,
+    )
+    source_summary["cryptocurrencyjobs"] = {
+        "fetched": len(scraped_cryptocurrencyjobs),
+        "kept_after_age": len(cryptocurrencyjobs),
+        "errors": cryptocurrencyjobs_errors,
+    }
+    all_jobs.extend(cryptocurrencyjobs)
+    logger.info("Cryptocurrency Jobs after age filter: %d", len(cryptocurrencyjobs))
+
+    # 5. CryptoJobsList RSS
+    scraped_crypto, crypto_errors = scrape_crypto_rss(return_errors=True)
+    crypto_jobs = _filter_recent(scraped_crypto, niche_max_age, unknown_date_policy)
+    source_summary["cryptojobslist"] = {
+        "fetched": len(scraped_crypto),
+        "kept_after_age": len(crypto_jobs),
+        "errors": crypto_errors,
+    }
     all_jobs.extend(crypto_jobs)
     logger.info("CryptoJobsList: %d", len(crypto_jobs))
+    logger.info("Stage 1 source summary: %s", source_summary)
 
     raw_jobs = list(all_jobs)
 
@@ -646,6 +863,7 @@ def discover_jobs(
 
     # Relevance prefilter (A+B)
     filtered_jobs = prefilter_jobs(located_jobs)
+    filtered_jobs = enrich_web3career_descriptions(filtered_jobs)
 
     raw_jobs = _strip_internal(raw_jobs)
     deduped_jobs = _strip_internal(deduped_jobs)

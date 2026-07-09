@@ -2,7 +2,7 @@ searches:
   # --- blockchain / web3 ---
   - term: "blockchain developer"
     locations:
-      - { location: "USA", country_indeed: "USA" }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
       - { location: "India", country_indeed: "India" }
       - { location: "United Arab Emirates", country_indeed: "united arab emirates" }
     sites: [linkedin, indeed]
@@ -11,7 +11,7 @@ searches:
 
   - term: "golang backend engineer"
     locations:
-      - { location: "USA", country_indeed: "USA" }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
       - { location: "India", country_indeed: "India" }
       - { location: "United Arab Emirates", country_indeed: "united arab emirates" }
     sites: [linkedin, indeed]
@@ -20,7 +20,7 @@ searches:
 
   - term: "smart contract developer"
     locations:
-      - { location: "USA", country_indeed: "USA" }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
       - { location: "India", country_indeed: "India" }
     sites: [linkedin, indeed]
     hours_old: 48
@@ -28,7 +28,7 @@ searches:
 
   - term: "solidity engineer"
     locations:
-      - { location: "USA", country_indeed: "USA" }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
       - { location: "India", country_indeed: "India" }
       - { location: "United Arab Emirates", country_indeed: "united arab emirates" }
     sites: [linkedin, indeed]
@@ -37,7 +37,7 @@ searches:
 
   - term: "DeFi engineer"
     locations:
-      - { location: "USA", country_indeed: "USA" }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
       - { location: "India", country_indeed: "India" }
     sites: [linkedin, indeed]
     hours_old: 48
@@ -45,7 +45,7 @@ searches:
 
   - term: "protocol engineer"
     locations:
-      - { location: "USA", country_indeed: "USA" }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
       - { location: "India", country_indeed: "India" }
     sites: [linkedin, indeed]
     hours_old: 48
@@ -58,6 +58,8 @@ remoteok_tags:
   - golang
   - solidity
   - defi
+  - ethereum
+  - rust
 
 # web3.career filtered listing pages to scrape
 web3career_tags:
@@ -72,5 +74,10 @@ web3career_tags:
   - remote+rust-jobs
 web3career_pages: 3   # pages per tag (16 jobs/page)
 
-# max age for remoteok (posts less frequently than LinkedIn/Indeed)
-niche_sources_max_age_hours: 720   # 30 days
+# cryptocurrencyjobs.co pages
+cryptocurrencyjobs_paths:
+  - /engineering/
+
+# max age for niche sources (posts less frequently than LinkedIn/Indeed)
+niche_sources_max_age_hours: 336   # 14 days
+unknown_date_policy: keep

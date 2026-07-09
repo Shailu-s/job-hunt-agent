@@ -1,207 +1,124 @@
-# AGENT.md — Technical Documentation & Roadmap
+# AGENT.md - Job Hunt Agent
 
-## What This Agent Does
+## Purpose
 
-Automated job hunting pipeline that runs daily. Scrapes jobs, scores each one against your
-profile with AI, generates a tailored resume + cover letter for only the top 10 matches,
-and logs everything to a Google Sheet sorted by priority.
-
----
+Daily job-search pipeline for senior backend, Golang, Solidity, and blockchain protocol
+roles. The agent targets USA, India, UAE, and remote opportunities.
 
 ## Architecture
 
+```text
+Stage 1: Discover - multi-source scraping, freshness, location, relevance filters
+Stage 2: Score    - OpenAI score 1-5 plus short reason; cover letter for P1
+Stage 3: Sheets   - append P1/P2/P3 rows, dedupe by Job URL
 ```
-Stage 1: Discover   — scrape + prefilter          (no API cost)
-Stage 2: Score      — OpenAI, score 1-5 + reason  (≲$0.05/run)
-Stage 3: Docs       — resume + cover, top 10 only (~$0.06 for 10 jobs)
-Stage 4: Sheets     — push all scored jobs         (free)
-```
 
-**Cost design — kept minimal intentionally:**
-- Scoring uses `gpt-4o-mini` by default, tiny prompts, score+reason only — no docs during scoring
-- Documents generated for top 10 jobs only by default (not all P1/P2)
-- User can request more: `--top-n 15` or manual mode for individual jobs
-- `gpt-4o-mini` is about $0.15/M input tokens and $0.60/M output tokens; a full run stays ≲ $0.05
+## Stage 1 - Discover
 
----
+`stages/discover.py` uses:
 
-## The 4 Stages
+- python-jobspy: LinkedIn and Indeed across USA / India / UAE
+- USA jobspy searches: ZipRecruiter and Google Jobs as extra sources
+- web3.career filtered pages
+- RemoteOK public API
+- Cryptocurrency Jobs engineering listings
+- CryptoJobsList RSS
 
-### Stage 1: Discover (`stages/discover.py`)
+The flow is:
 
-Sources (all free, no API keys needed):
-- **python-jobspy** — LinkedIn + Indeed, multi-region (USA / India / UAE)
-- **web3.career** — HTML scrape of filtered pages (solidity, golang, defi, etc.), 3 pages each
-- **remoteok.com** — free public JSON API, 30-day window for niche crypto/web3 roles
-- **cryptojobslist.com** — RSS feed (no dates — all entries included)
+1. Scrape configured searches and niche sources.
+2. Apply freshness filters. Unknown dates follow `unknown_date_policy` (`keep` by default).
+3. Deduplicate by URL and normalized `title+company`.
+4. Keep India, remote, or unknown-location roles; drop clear foreign offices.
+5. Apply backend/blockchain relevance filters.
+6. Enrich up to 25 relevant web3.career jobs from their detail pages.
 
-After collecting, runs a two-pass relevance prefilter:
-- **Pass A (title blocklist):** drops interns, juniors, staff, managers, sales, designers, fullstack, PHP/Java/Ruby devs, data scientists, DevOps, etc.
-- **Pass B (keyword scoring):** requires at least one core-skill signal (golang, solidity, blockchain, defi, evm, web3, smart contract, L2, etc.) in title + first 600 chars of description
+The source summary log has `{source: {fetched, kept_after_age, errors}}` so failing
+sources are visible in `agent.log`.
 
-Result: ~85 relevant jobs from ~420 raw (78% noise removed before any API calls).
+## Stage 2 - Score
 
-Deduplication is by URL first, then by normalised `title+company` (catches same job scraped
-across multiple regions with different URLs).
-
-### Stage 2: Score (`stages/score.py`)
-
-- Model: `gpt-4o-mini` by default (`OPENAI_MODEL` can override it)
-- Input: slim profile (name, title, skills, preferred roles) + job title + first 600 chars of description
-- Output per job: `score (1-5)` + `reason (1 sentence, ≤20 words)` — nothing else
-- **No cover letters or resumes generated here**
-- All scored jobs returned (including P3 and skip) so Sheet has full picture
+- Default model: `gpt-4o-mini`
+- Override: `OPENAI_MODEL`
+- Scoring uses OpenAI Chat Completions with JSON mode.
+- API calls retry rate limits and OpenAI 5xx errors with 1s, 2s, and 4s backoff.
+- `--no-llm` uses the deterministic local heuristic and skips cover letters.
 
 Score scale:
+
 | Score | Priority | Meaning |
-|-------|----------|---------|
-| 5★ | P1 | Near-perfect: core skills + right seniority + right domain |
-| 4★ | P2 | Strong: most skills match, minor gaps |
-| 3★ | P3 | Partial: some relevant skills, logged only |
-| 1-2★ | skip | Not relevant |
+|---|---|---|
+| 5 | P1 | Direct Golang/Solidity/blockchain protocol match |
+| 4 | P2 | Strong backend/blockchain overlap with small gaps |
+| 3 | P3 | Partial fit |
+| 1-2 | skip | Not worth tracking |
 
-### Stage 3: Generate Docs (`stages/generate_docs.py`)
+## Stage 3 - Sheets
 
-Two OpenAI calls per job:
-1. **Cover letter** — 3 paragraphs, ~180 words, tailored to this specific role
-2. **Tailored resume** — reorders and rewrites bullets from `profile.json` master resume
-   to emphasise the most relevant experience for this specific job
+Sheet layout:
 
-Files saved to:
-```
-generated/
-├── cover_letters/cover_{company}_{title}.txt
-└── resumes/resume_{company}_{title}.txt
+```text
+A Priority | B Job Title | C Company | D Location | E Source | F Job URL
+G AI Score | H Match Reason | I Cover Letter | J Date Posted | K Date Found | L Status
 ```
 
-**Top 10 only by default.** Override: `python agent.py --top-n 15`
+Before scoring live runs, the agent reads existing Sheet URLs and skips already
+tracked jobs to avoid paying to rescore duplicates. Before pushing, it checks
+LinkedIn and Indeed P1/P2/P3 jobs for obvious expired pages. Network errors and
+bot blocks are treated as alive.
 
-For single job on demand: `python manual.py --url "https://..."` (Phase 6)
+## Operations
 
-### Stage 4: Sheets (`stages/sheets.py`)
-
-Pushes ALL scored jobs (P1 + P2 + P3, not skip) to Google Sheet, sorted by priority.
-
-Columns:
-| A | B | C | D | E | F | G | H | I | J |
-|---|---|---|---|---|---|---|---|---|---|
-| Priority | Job Title | Company | Source | Job URL | AI Score | Match Reason | Cover Letter | Date Found | Status |
-
-- Priority column: P1 / P2 / P3 — sort by this to see best jobs first
-- Status defaults to "To Apply" — update manually as you apply
-- Cover Letter column: truncated preview (full version in generated/cover_letters/)
-- Duplicate check by URL before inserting
-
----
-
-## Running Locally
+Setup:
 
 ```bash
-# Setup (one time)
-cd job-hunt-agent
 python3.13 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # fill in keys
-
-# Daily run — score all, generate docs for top 10, push to Sheets
-python agent.py
-
-# Dry run — score only, no docs, no Sheets write
-python agent.py --dry-run
-
-# Generate docs for top 15 instead of 10
-python agent.py --top-n 15
-
-# Single job on demand (Phase 6 — not yet built)
-python manual.py --url "https://jobs.lever.co/uniswap/..."
+cp .env.example .env
 ```
 
----
+Offline smoke test:
 
-## Environment Variables
+```bash
+python agent.py --offline-test-data --no-llm --dry-run
+```
+
+Live scrape without LLM or Sheets writes:
+
+```bash
+python agent.py --no-llm --dry-run
+```
+
+Full run:
+
+```bash
+python agent.py
+```
+
+Skip liveness checks:
+
+```bash
+python agent.py --no-liveness
+```
+
+## Migration
+
+Run once after deploying the 12-column sheet layout:
+
+```bash
+python migrate_sheet_location.py
+```
+
+It inserts Location at column D and is safe to run more than once.
+
+## Environment
 
 | Variable | Required | Notes |
 |---|---|---|
-| `OPENAI_API_KEY` | Yes | platform.openai.com → API Keys |
-| `OPENAI_MODEL` | No | Optional model override; defaults to `gpt-4o-mini` |
-| `GOOGLE_SHEET_ID` | For Sheets | Long string in Sheet URL |
-| `GOOGLE_CREDENTIALS_JSON` | GitHub Actions only | Base64-encoded credentials.json |
+| `OPENAI_API_KEY` | Yes unless `--no-llm` | OpenAI API key |
+| `OPENAI_MODEL` | No | Defaults to `gpt-4o-mini` |
+| `GOOGLE_SHEET_ID` | For Sheets | Target sheet ID |
+| `GOOGLE_CREDENTIALS_JSON` | GitHub Actions only | Base64 service-account JSON |
 
-Local: put in `.env` file. GitHub Actions: set as repository secrets.
-
----
-
-## Profile & Resume (`config/profile.json`)
-
-Contains:
-- Skills, experience, preferred roles — used for scoring
-- `resume_bullets` — master resume bullets used by Stage 3 to generate tailored resumes
-  **Update this with your real experience before generating resumes.**
-  Contact info (email, GitHub, LinkedIn) is also here.
-
----
-
-## GitHub Actions (`/.github/workflows/daily_run.yml`)
-
-Runs at 7am UTC daily. Can also be triggered manually from the Actions tab.
-Requires secrets: `OPENAI_API_KEY`, `GOOGLE_SHEET_ID`, `GOOGLE_CREDENTIALS_JSON`.
-
----
-
-## Roadmap (Phases)
-
-### ✅ Phase 1 — Job Discovery (DONE)
-- Multi-source scraping: LinkedIn, Indeed, web3.career, remoteok, cryptojobslist
-- Multi-region: USA + India + UAE
-- A+B relevance prefilter (78% noise removed)
-- Title+company deduplication
-
-### ✅ Phase 2 — AI Scoring (DONE)
-- 1-5★ scoring with OpenAI
-- Priority labels: P1/P2/P3/skip
-- Scoring prompt correctly handles Golang-backend + blockchain dual expertise
-- Score only — no docs generated during scoring
-
-### ✅ Phase 3 — Document Generation (DONE)
-- Resume + cover letter per job (both files)
-- Top 10 only by default (configurable via --top-n)
-- Resume tailored from master resume bullets in profile.json
-- On-demand generation via manual.py (Phase 6)
-
-### ✅ Phase 4 — Google Sheets (DONE)
-- Pushes P1/P2/P3 jobs sorted by priority (skip excluded — not worth tracking)
-- Columns: Priority | Title | Company | Source | URL | Score | Reason | Cover Letter | Resume | Date | Status
-- Header auto-written on first run
-- Duplicate prevention by URL (reads column E before inserting)
-- Cover letter + resume: 800-char preview in sheet, full files in generated/
-
-### 🔲 Phase 5 — Telegram Notification
-- After Sheets push, send message: "X new jobs — Y are P1, Z are P2. Sheet: [link]"
-- Free Telegram bot via @BotFather
-- Needs: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID in .env
-
-### 🔲 Phase 6 — Manual Job Link Mode
-- `python manual.py --url "https://..."` — fetches JD, scores it, generates resume+cover, pushes to Sheet
-- Handles most ATS systems (Lever, Greenhouse, Indeed, LinkedIn)
-- Fallback: paste JD text manually if page is JS-only
-
-### 🔲 Phase 7 — Feedback Loop
-- "Feedback" column in Sheet: type "good fit" / "bad fit" / "got interview"
-- Agent reads feedback on next run, includes in scoring prompt
-- Simple but effective — no ML needed
-
-### 🔲 Phase 8 — PDF Output
-- Convert .txt resumes to PDF using reportlab or weasyprint
-- Do Phase 6 first — validate resume quality before adding formatting
-
----
-
-## Known Limitations
-
-- **LinkedIn rate limiting:** may block if too many requests. Reduce `results_per_site` if needed.
-- **web3.career page 2+ sometimes returns 403:** handled gracefully, falls back to page 1 results.
-- **CryptoJobsList RSS has no dates:** all 100 entries always included; relevance filter cleans noise.
-- **remoteok posts infrequently:** 30-day window used; ~10-15 relevant jobs per run.
-- **JS-rendered job pages in manual mode (Phase 6):** fallback to manual paste if needed.
-- **Resume bullets in profile.json are placeholder:** update with your real experience before use.
+Never commit `.env`, `credentials.json`, `token.json`, or anything under `generated/`.

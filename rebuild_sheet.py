@@ -15,7 +15,7 @@ load_dotenv()
 
 SCOPES     = ["https://www.googleapis.com/auth/spreadsheets"]
 SHEET_NAME = "Sheet1"
-HEADER     = ["Priority", "Job Title", "Company", "Source", "Job URL",
+HEADER     = ["Priority", "Job Title", "Company", "Location", "Source", "Job URL",
                "AI Score", "Match Reason", "Cover Letter", "Date Posted", "Date Found", "Status"]
 
 sheet_id = os.getenv("GOOGLE_SHEET_ID")
@@ -81,6 +81,7 @@ for job in jobs:
         job.get("priority", ""),
         job.get("title", ""),
         job.get("company", ""),
+        job.get("location", "") or ("Remote" if job.get("is_remote") else ""),
         job.get("source", ""),
         job.get("url", ""),
         f"{job.get('ai_score', '')}★",
