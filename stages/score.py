@@ -1,25 +1,27 @@
 """
 Stage 2: AI Scoring + Cover Letters
 
-Scores every job 1-5 stars using claude-haiku (cheapest model).
+Scores every job 1-5 stars using OpenAI.
 Output per job: score + one-sentence reason.
 For P1 and P2 jobs: also generates a short cover letter (~150 words).
 
-Cost: ~80 input tokens + ~30 output tokens per job for scoring via haiku.
-      ~300 tokens per cover letter (P1/P2 only) via haiku.
-~85 jobs total = ~$0.01-0.03 per full run.
+Cost: ~80 input tokens + ~30 output tokens per job for scoring via gpt-4o-mini.
+      ~300 tokens per cover letter (P1/P2 only) via gpt-4o-mini.
+~85 jobs total = <=$0.05 per full run.
 """
 
 import json
 import logging
+import os
 import re
 import time
 
-import anthropic
+import openai
+from openai import OpenAI
 
 logger = logging.getLogger(__name__)
 
-MODEL            = "claude-haiku-4-5-20251001"
+MODEL            = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 MAX_TOKENS       = 60    # score JSON: {"score":5,"reason":"...20 words..."}
 COVER_MAX_TOKENS = 220   # ~150 words cover letter
 DESC_CHARS       = 300   # job description chars sent to AI (was 600, cut in half)
@@ -37,7 +39,7 @@ Give 4 if strong overlap but 1-2 gaps.
 Give 3 if partial (e.g. Rust-only, Python-only with some blockchain).
 Penalise: wrong stack(PHP/Java/Ruby/.NET/mobile/frontend/ML), management, sales, non-engineering.
 
-Return ONLY: {{"score":<1-5>,"reason":"<max 15 words>"}}"""
+Return ONLY this JSON: {{"score":<1-5>,"reason":"<max 15 words>"}}"""
 
 COVER_LETTER_PROMPT = """\
 Cover letter, 3 short paragraphs, max 120 words total.
@@ -124,8 +126,42 @@ def _apply_staleness(job: dict, priority: str) -> str:
     return priority
 
 
-def _generate_cover_letter(client: anthropic.Anthropic, job: dict, name: str) -> str:
-    """Generate a short cover letter for a P1/P2 job using haiku."""
+def _model() -> str:
+    return os.getenv("OPENAI_MODEL", MODEL)
+
+
+def _chat(client: OpenAI, prompt: str, max_tokens: int, json_mode: bool = False) -> str:
+    kwargs = {
+        "model": _model(),
+        "max_tokens": max_tokens,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if json_mode:
+        kwargs["response_format"] = {"type": "json_object"}
+
+    delays = (1, 2, 4)
+    for attempt in range(len(delays) + 1):
+        try:
+            resp = client.chat.completions.create(**kwargs)
+            text = resp.choices[0].message.content or ""
+            return text.strip()
+        except openai.RateLimitError:
+            if attempt == len(delays):
+                raise
+            delay = delays[attempt]
+            logger.warning("OpenAI rate limited request; retrying in %ss", delay)
+            time.sleep(delay)
+        except openai.APIStatusError as e:
+            if not (500 <= e.status_code < 600) or attempt == len(delays):
+                raise
+            delay = delays[attempt]
+            logger.warning("OpenAI server error %s; retrying in %ss", e.status_code, delay)
+            time.sleep(delay)
+    return ""
+
+
+def _generate_cover_letter(client: OpenAI, job: dict, name: str) -> str:
+    """Generate a short cover letter for a P1/P2 job."""
     prompt = COVER_LETTER_PROMPT.format(
         name=name,
         title=job.get("title", ""),
@@ -133,12 +169,7 @@ def _generate_cover_letter(client: anthropic.Anthropic, job: dict, name: str) ->
         description=(job.get("description", "") or "")[:DESC_CHARS],
     )
     try:
-        resp = client.messages.create(
-            model=MODEL,
-            max_tokens=COVER_MAX_TOKENS,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        return resp.content[0].text.strip()
+        return _chat(client, prompt, COVER_MAX_TOKENS)
     except Exception as e:
         logger.warning("Cover letter generation failed for '%s': %s", job.get("title", ""), e)
         return ""
@@ -156,15 +187,14 @@ def score_jobs(
       ai_score (1-5), match_reason (str), priority (P1/P2/P3/skip), cover_letter (str)
     """
     client = None
-    if use_llm:
-        client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
     slim = _slim(profile)
     name = profile.get("name", "")
     scored = []
     errors = 0
 
     if use_llm:
-        logger.info("Scoring %d jobs with %s...", len(jobs), MODEL)
+        client = OpenAI(api_key=api_key) if api_key else OpenAI()
+        logger.info("Scoring %d jobs with %s...", len(jobs), _model())
     else:
         logger.info("Scoring %d jobs with offline heuristic mode (no LLM API calls)...", len(jobs))
 
@@ -183,12 +213,7 @@ def score_jobs(
                     company=job["company"],
                     description=job.get("description", "")[:DESC_CHARS],
                 )
-                resp = client.messages.create(
-                    model=MODEL,
-                    max_tokens=MAX_TOKENS,
-                    messages=[{"role": "user", "content": prompt}],
-                )
-                text = resp.content[0].text.strip()
+                text = _chat(client, prompt, MAX_TOKENS, json_mode=True)
                 if text.startswith("```"):
                     text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
                 data = json.loads(text)

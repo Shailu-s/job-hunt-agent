@@ -3,7 +3,7 @@ python-jobspy>=1.1.0
 feedparser>=6.0.0
 
 # AI scoring
-anthropic>=0.39.0
+openai>=1.50.0
 
 # Google Sheets
 google-api-python-client>=2.100.0

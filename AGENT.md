@@ -12,16 +12,16 @@ and logs everything to a Google Sheet sorted by priority.
 
 ```
 Stage 1: Discover   — scrape + prefilter          (no API cost)
-Stage 2: Score      — haiku, score 1-5 + reason   (~$0.01/run for ~85 jobs)
+Stage 2: Score      — OpenAI, score 1-5 + reason  (≲$0.05/run)
 Stage 3: Docs       — resume + cover, top 10 only (~$0.06 for 10 jobs)
 Stage 4: Sheets     — push all scored jobs         (free)
 ```
 
 **Cost design — kept minimal intentionally:**
-- Scoring uses claude-haiku (cheapest), tiny prompts, score+reason only — no docs during scoring
+- Scoring uses `gpt-4o-mini` by default, tiny prompts, score+reason only — no docs during scoring
 - Documents generated for top 10 jobs only by default (not all P1/P2)
 - User can request more: `--top-n 15` or manual mode for individual jobs
-- Total daily cost: ~$0.07–0.10 per run
+- `gpt-4o-mini` is about $0.15/M input tokens and $0.60/M output tokens; a full run stays ≲ $0.05
 
 ---
 
@@ -46,7 +46,7 @@ across multiple regions with different URLs).
 
 ### Stage 2: Score (`stages/score.py`)
 
-- Model: `claude-haiku-4-5-20251001` (cheapest)
+- Model: `gpt-4o-mini` by default (`OPENAI_MODEL` can override it)
 - Input: slim profile (name, title, skills, preferred roles) + job title + first 600 chars of description
 - Output per job: `score (1-5)` + `reason (1 sentence, ≤20 words)` — nothing else
 - **No cover letters or resumes generated here**
@@ -62,7 +62,7 @@ Score scale:
 
 ### Stage 3: Generate Docs (`stages/generate_docs.py`)
 
-Two haiku calls per job:
+Two OpenAI calls per job:
 1. **Cover letter** — 3 paragraphs, ~180 words, tailored to this specific role
 2. **Tailored resume** — reorders and rewrites bullets from `profile.json` master resume
    to emphasise the most relevant experience for this specific job
@@ -123,7 +123,8 @@ python manual.py --url "https://jobs.lever.co/uniswap/..."
 
 | Variable | Required | Notes |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Yes | console.anthropic.com → API Keys |
+| `OPENAI_API_KEY` | Yes | platform.openai.com → API Keys |
+| `OPENAI_MODEL` | No | Optional model override; defaults to `gpt-4o-mini` |
 | `GOOGLE_SHEET_ID` | For Sheets | Long string in Sheet URL |
 | `GOOGLE_CREDENTIALS_JSON` | GitHub Actions only | Base64-encoded credentials.json |
 
@@ -144,7 +145,7 @@ Contains:
 ## GitHub Actions (`/.github/workflows/daily_run.yml`)
 
 Runs at 7am UTC daily. Can also be triggered manually from the Actions tab.
-Requires secrets: `ANTHROPIC_API_KEY`, `GOOGLE_SHEET_ID`, `GOOGLE_CREDENTIALS_JSON`.
+Requires secrets: `OPENAI_API_KEY`, `GOOGLE_SHEET_ID`, `GOOGLE_CREDENTIALS_JSON`.
 
 ---
 
@@ -157,7 +158,7 @@ Requires secrets: `ANTHROPIC_API_KEY`, `GOOGLE_SHEET_ID`, `GOOGLE_CREDENTIALS_JS
 - Title+company deduplication
 
 ### ✅ Phase 2 — AI Scoring (DONE)
-- 1-5★ scoring with haiku
+- 1-5★ scoring with OpenAI
 - Priority labels: P1/P2/P3/skip
 - Scoring prompt correctly handles Golang-backend + blockchain dual expertise
 - Score only — no docs generated during scoring

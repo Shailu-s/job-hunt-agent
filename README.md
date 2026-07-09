@@ -1,6 +1,8 @@
 # Job Hunt Agent
 
-An AI-powered job hunting agent that scrapes jobs from multiple platforms, scores them against your profile using Claude, generates tailored resumes/cover letters, publishes them to Google Docs, and tracks everything in a Google Sheet.
+An AI-powered job hunting agent that scrapes jobs from multiple platforms, scores them against your profile using OpenAI, generates tailored resumes/cover letters, publishes them to Google Docs, and tracks everything in a Google Sheet.
+
+Default model: `gpt-4o-mini` at about $0.15/M input tokens and $0.60/M output tokens. A full run stays ≲ $0.05.
 
 ## Quick Start
 
@@ -14,12 +16,12 @@ source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 2. Get your Anthropic API key
+### 2. Get your OpenAI API key
 
-1. Go to [console.anthropic.com](https://console.anthropic.com)
-2. Sign up or log in (new accounts get $5 free credit)
+1. Go to [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
+2. Sign up or log in
 3. Go to **API Keys** → **Create Key**
-4. Copy the key (starts with `sk-ant-`)
+4. Copy the key
 
 ### 3. Set up Google APIs (Sheets + Docs)
 
@@ -65,7 +67,9 @@ cp .env.example .env
 Edit `.env` and fill in:
 
 ```
-ANTHROPIC_API_KEY=sk-ant-your-key-here
+OPENAI_API_KEY=sk-your-key-here
+# Optional: override the model (default gpt-4o-mini)
+OPENAI_MODEL=
 GOOGLE_SHEET_ID=your-sheet-id-here
 ```
 
@@ -139,7 +143,7 @@ Add these three secrets:
 
 | Secret Name | Value |
 |---|---|
-| `ANTHROPIC_API_KEY` | Your Anthropic API key |
+| `OPENAI_API_KEY` | Your OpenAI API key |
 | `GOOGLE_SHEET_ID` | Your Google Sheet ID |
 | `GOOGLE_CREDENTIALS_JSON` | Base64-encoded credentials.json (see below) |
 
@@ -172,7 +176,7 @@ job-hunt-agent/
 │   └── searches.yaml     # Search terms + filters
 ├── stages/
 │   ├── discover.py       # Job scraping (JobSpy + APIs + RSS)
-│   ├── score.py          # AI scoring via Claude
+│   ├── score.py          # AI scoring via OpenAI
 │   ├── generate_docs.py  # Tailored resume + cover letter generation
 │   ├── google_docs.py    # Publish generated docs to Google Docs
 │   └── sheets.py         # Google Sheets integration
@@ -188,7 +192,7 @@ job-hunt-agent/
 
 **"No jobs found"** — LinkedIn and Indeed rate-limit aggressively. Try reducing `results_per_site` in `searches.yaml` or removing `linkedin` from sites temporarily.
 
-**"ANTHROPIC_API_KEY not set"** — Make sure your `.env` file exists and contains the key, or set it as an environment variable.
+**"OPENAI_API_KEY not set"** — Make sure your `.env` file exists and contains the key, or set it as an environment variable.
 
 **"credentials.json not found"** — Download it from Google Cloud Console (see step 3 above) and place it in the project root.
 
