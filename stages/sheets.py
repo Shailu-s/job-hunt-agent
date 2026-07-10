@@ -4,8 +4,8 @@ Pushes ALL scored jobs (P1/P2/P3 — not skip) sorted by priority.
 Skips URLs already in the sheet (duplicate prevention).
 
 Column layout:
-A: Priority | B: Job Title | C: Company | D: Source | E: Job URL
-F: AI Score | G: Match Reason | H: Cover Letter | I: Date Posted | J: Date Found | K: Status
+A: Priority | B: Job Title | C: Company | D: Location | E: Source | F: Job URL
+G: AI Score | H: Match Reason | I: Cover Letter | J: Date Posted | K: Date Found | L: Status
 """
 
 import logging
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 SCOPES      = ["https://www.googleapis.com/auth/spreadsheets"]
 SHEET_NAME  = "Sheet1"
 HEADER      = [
-    "Priority", "Job Title", "Company", "Source", "Job URL",
+    "Priority", "Job Title", "Company", "Location", "Source", "Job URL",
     "AI Score", "Match Reason", "Cover Letter", "Date Posted", "Date Found", "Status",
 ]
 
@@ -46,6 +46,12 @@ def _ensure_header(svc, sheet_id: str):
         return
 
     existing = header_row[0]
+    if len(existing) < 6 or existing[5] != "Job URL":
+        logger.error(
+            "Sheet header is not the 12-column layout. Run python migrate_sheet_location.py before appending rows."
+        )
+        raise RuntimeError("Sheet header requires migration")
+
     if len(existing) < len(HEADER):
         merged = existing + HEADER[len(existing):]
         svc.spreadsheets().values().update(
@@ -58,15 +64,49 @@ def _ensure_header(svc, sheet_id: str):
 
 
 def _existing_urls(svc, sheet_id: str) -> set[str]:
-    """Read column E (Job URL) to find already-inserted jobs."""
+    """Read column F (Job URL) to find already-inserted jobs."""
     try:
         result = svc.spreadsheets().values().get(
-            spreadsheetId=sheet_id, range=f"{SHEET_NAME}!E:E"
+            spreadsheetId=sheet_id, range=f"{SHEET_NAME}!F:F"
         ).execute()
         return {row[0] for row in result.get("values", []) if row}
     except Exception as e:
         logger.error("Could not read existing URLs: %s", e)
         return set()
+
+
+def get_existing_urls(
+    sheet_id: str | None = None,
+    credentials_path: str = "credentials.json",
+) -> set[str]:
+    sheet_id = sheet_id or os.getenv("GOOGLE_SHEET_ID", "")
+    if not sheet_id:
+        logger.error("GOOGLE_SHEET_ID not set.")
+        return set()
+    if not os.path.exists(credentials_path):
+        logger.error("credentials.json not found at %s", credentials_path)
+        return set()
+    return _existing_urls(_service(credentials_path), sheet_id)
+
+
+def _job_to_row(job: dict, today: str) -> list:
+    location = job.get("location", "")
+    if not location and job.get("is_remote"):
+        location = "Remote"
+    return [
+        job.get("priority", ""),
+        job.get("title", ""),
+        job.get("company", ""),
+        location,
+        job.get("source", ""),
+        job.get("url", ""),
+        f"{job.get('ai_score', '')}★",
+        job.get("match_reason", ""),
+        job.get("cover_letter", ""),      # full cover letter text, no truncation
+        job.get("date_posted", ""),       # real post date (staleness visible in sheet)
+        today,
+        "To Apply",
+    ]
 
 
 def push_to_sheets(
@@ -105,19 +145,7 @@ def push_to_sheets(
         if url in seen:
             continue                          # already in sheet
 
-        rows.append([
-            job.get("priority", ""),
-            job.get("title", ""),
-            job.get("company", ""),
-            job.get("source", ""),
-            url,
-            f"{job.get('ai_score', '')}★",
-            job.get("match_reason", ""),
-            job.get("cover_letter", ""),      # full cover letter text, no truncation
-            job.get("date_posted", ""),       # real post date (staleness visible in sheet)
-            today,
-            "To Apply",
-        ])
+        rows.append(_job_to_row(job, today))
 
     if not rows:
         logger.info("No new jobs to push (all duplicates or all skipped)")
@@ -125,7 +153,7 @@ def push_to_sheets(
 
     svc.spreadsheets().values().append(
         spreadsheetId=sheet_id,
-        range=f"{SHEET_NAME}!A:K",
+        range=f"{SHEET_NAME}!A:L",
         valueInputOption="RAW",
         insertDataOption="INSERT_ROWS",
         body={"values": rows},

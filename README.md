@@ -1,199 +1,121 @@
 # Job Hunt Agent
 
-An AI-powered job hunting agent that scrapes jobs from multiple platforms, scores them against your profile using OpenAI, generates tailored resumes/cover letters, publishes them to Google Docs, and tracks everything in a Google Sheet.
+Job-search agent for senior backend, Golang, Solidity, and blockchain protocol roles.
+It scrapes multiple job sources, filters by freshness/location/relevance, scores fit with
+OpenAI, generates a cover letter for P1 roles, and appends P1/P2/P3 jobs to Google Sheets.
 
-Default model: `gpt-4o-mini` at about $0.15/M input tokens and $0.60/M output tokens. A full run stays ≲ $0.05.
+Default model: `gpt-4o-mini` at about $0.15/M input tokens and $0.60/M output tokens.
+A full run stays <= $0.05.
 
-## Quick Start
-
-### 1. Clone and install
+## Setup
 
 ```bash
-git clone <your-repo-url>
-cd job-hunt-agent
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
+python3.13 -m venv venv
+source venv/bin/activate
 pip install -r requirements.txt
-```
-
-### 2. Get your OpenAI API key
-
-1. Go to [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
-2. Sign up or log in
-3. Go to **API Keys** → **Create Key**
-4. Copy the key
-
-### 3. Set up Google APIs (Sheets + Docs)
-
-This is a one-time setup to let the agent write to your Google Sheet and create Google Docs.
-
-**A. Create a Google Cloud project:**
-
-1. Go to [console.cloud.google.com](https://console.cloud.google.com)
-2. Click **Select a project** → **New Project** → name it "job-hunt-agent" → **Create**
-3. Make sure your new project is selected in the top bar
-
-**B. Enable the APIs:**
-
-1. Go to **APIs & Services** → **Library**
-2. Search for "Google Sheets API" → click it → **Enable**
-3. Search for "Google Docs API" → click it → **Enable**
-4. Search for "Google Drive API" → click it → **Enable**
-
-**C. Create a Service Account:**
-
-1. Go to **APIs & Services** → **Credentials**
-2. Click **+ CREATE CREDENTIALS** → **Service Account**
-3. Name: "job-hunt-agent" → **Create and Continue**
-4. Role: **Editor** → **Continue** → **Done**
-5. Click on the service account you just created
-6. Go to **Keys** tab → **Add Key** → **Create New Key** → **JSON** → **Create**
-7. A `credentials.json` file will download — move it to the `job-hunt-agent/` folder
-
-**D. Create and share your Google Sheet:**
-
-1. Create a new Google Sheet at [sheets.google.com](https://sheets.google.com)
-2. Name it "Job Hunt Tracker" (or whatever you like)
-3. Copy the Sheet ID from the URL: `https://docs.google.com/spreadsheets/d/SHEET_ID_HERE/edit`
-4. Click **Share** → paste your service account email (found in `credentials.json` under `client_email`, looks like `job-hunt-agent@project.iam.gserviceaccount.com`)
-5. Give it **Editor** access → **Send**
-
-### 4. Configure environment
-
-```bash
 cp .env.example .env
 ```
 
-Edit `.env` and fill in:
+Fill `.env`:
 
-```
-OPENAI_API_KEY=sk-your-key-here
-# Optional: override the model (default gpt-4o-mini)
+```bash
+OPENAI_API_KEY=
 OPENAI_MODEL=
 GOOGLE_SHEET_ID=your-sheet-id-here
 ```
 
-### 5. Customize your profile
+Leave `OPENAI_MODEL` blank to use `gpt-4o-mini`.
 
-Edit `config/profile.json` with your details (already pre-filled — review and tweak as needed).
+## Google Sheets
 
-Edit `config/searches.yaml` to add or modify search terms.
+Create a Google service account with Sheets API access, download `credentials.json`,
+place it in the repo root, and share the target sheet with the service account email.
 
-### 6. Run it
+Sheet layout after migration:
 
-**Dry run** (scrapes and scores, but does not write to Sheets/Docs):
-
-```bash
-python agent.py --dry-run
+```text
+A Priority | B Job Title | C Company | D Location | E Source | F Job URL
+G AI Score | H Match Reason | I Cover Letter | J Date Posted | K Date Found | L Status
 ```
 
-**Full run:**
+## Migration
+
+After deploying the location-column change, run this once:
+
+```bash
+python migrate_sheet_location.py
+```
+
+The script is idempotent. If the sheet is already migrated it prints `already migrated`.
+
+## Run
+
+Offline smoke test, no network and no LLM:
+
+```bash
+python agent.py --offline-test-data --no-llm --dry-run
+```
+
+Live scrape with heuristic scoring only:
+
+```bash
+python agent.py --no-llm --dry-run
+```
+
+Full run:
 
 ```bash
 python agent.py
 ```
 
-**Next batch of 10 docs (jobs 11-20 from P1/P2 pool):**
+Skip expired-listing checks for a live run:
 
 ```bash
-python agent.py --top-n 10 --offset 10
+python agent.py --no-liveness
 ```
 
-**Offline smoke test (no scraping, no LLM API calls):**
+## Sources
 
-```bash
-python agent.py --dry-run --no-llm --offline-test-data
-```
+- python-jobspy: LinkedIn and Indeed for USA / India / UAE
+- USA jobspy searches also use ZipRecruiter and Google Jobs
+- web3.career filtered pages
+- RemoteOK public API
+- Cryptocurrency Jobs engineering listings
+- CryptoJobsList RSS
 
-**Retry Google Docs publish for an existing batch (no LLM calls):**
+The agent logs a per-source summary at the end of Stage 1. It also enriches up to
+25 relevant web3.career jobs with detail-page text before scoring.
 
-```bash
-# Plan only (no Google API calls)
-python retry_docs_publish.py --top-n 10 --offset 0 --dry-run
+## Freshness
 
-# Publish docs and backfill URL columns in sheet
-python retry_docs_publish.py --top-n 10 --offset 0 --update-sheet
-```
+LinkedIn/Indeed/ZipRecruiter/Google results use each search's `hours_old` window.
+Niche sources use `niche_sources_max_age_hours` (default/configured: 336 hours).
+Jobs with unknown dates follow `unknown_date_policy` (`keep` by default).
 
-### 7. Verify Phase 1 (optional)
+## Artifacts
 
-If you want to test that job scraping works before running the full agent:
+Each run writes trace files under `generated/`:
 
-```bash
-python verify_jobspy.py
-```
+- `discovered_jobs_raw_*.json|txt`
+- `discovered_jobs_deduped_*.json|txt`
+- `discovered_jobs_filtered_*.json|txt`
+- `scored_jobs_*.json|txt`
 
-## GitHub Actions Setup (Daily Automation)
+The agent removes root-level generated `.json` and `.txt` artifacts older than 14 days.
 
-### 1. Push to GitHub
+## Environment Variables
 
-```bash
-git init
-git add .
-git commit -m "Initial commit: job hunt agent"
-git remote add origin <your-repo-url>
-git push -u origin main
-```
-
-### 2. Add GitHub Secrets
-
-Go to your repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**
-
-Add these three secrets:
-
-| Secret Name | Value |
-|---|---|
-| `OPENAI_API_KEY` | Your OpenAI API key |
-| `GOOGLE_SHEET_ID` | Your Google Sheet ID |
-| `GOOGLE_CREDENTIALS_JSON` | Base64-encoded credentials.json (see below) |
-
-**To base64-encode your credentials.json:**
-
-```bash
-# macOS/Linux
-base64 -i credentials.json | tr -d '\n'
-
-# Windows PowerShell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("credentials.json"))
-```
-
-Copy the full output and paste it as the `GOOGLE_CREDENTIALS_JSON` secret.
-
-### 3. Verify the workflow
-
-- The agent runs automatically at 7am UTC daily
-- You can trigger it manually: repo → **Actions** → **Daily Job Hunt** → **Run workflow**
-- Cover letters are uploaded as artifacts in each run
-- Check the agent log artifact for debugging
-
-## Project Structure
-
-```
-job-hunt-agent/
-├── agent.py              # Main orchestrator
-├── config/
-│   ├── profile.json      # Your skills, title, preferences
-│   └── searches.yaml     # Search terms + filters
-├── stages/
-│   ├── discover.py       # Job scraping (JobSpy + APIs + RSS)
-│   ├── score.py          # AI scoring via OpenAI
-│   ├── generate_docs.py  # Tailored resume + cover letter generation
-│   ├── google_docs.py    # Publish generated docs to Google Docs
-│   └── sheets.py         # Google Sheets integration
-├── .env.example          # Environment variable template
-├── requirements.txt      # Python dependencies
-├── verify_jobspy.py      # Phase 1 verification script
-├── AGENT.md              # Detailed technical documentation
-└── .github/workflows/
-    └── daily_run.yml     # GitHub Actions cron schedule
-```
+| Variable | Required | Notes |
+|---|---|---|
+| `OPENAI_API_KEY` | Yes unless `--no-llm` | OpenAI API key |
+| `OPENAI_MODEL` | No | Optional model override, default `gpt-4o-mini` |
+| `GOOGLE_SHEET_ID` | For Sheets | Long ID from the sheet URL |
+| `GOOGLE_CREDENTIALS_JSON` | GitHub Actions only | Base64-encoded `credentials.json` |
 
 ## Troubleshooting
 
-**"No jobs found"** — LinkedIn and Indeed rate-limit aggressively. Try reducing `results_per_site` in `searches.yaml` or removing `linkedin` from sites temporarily.
+`OPENAI_API_KEY not set.` - Add it to `.env` or run with `--no-llm`.
 
-**"OPENAI_API_KEY not set"** — Make sure your `.env` file exists and contains the key, or set it as an environment variable.
+`credentials.json not found` - Place the service-account JSON in the repo root.
 
-**"credentials.json not found"** — Download it from Google Cloud Console (see step 3 above) and place it in the project root.
-
-**Google Sheets "permission denied"** — Make sure you shared the sheet with the service account email from `credentials.json`.
+Old sheet layout error - Run `python migrate_sheet_location.py` before the next live push.

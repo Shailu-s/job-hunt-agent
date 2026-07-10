@@ -38,6 +38,7 @@ Give 5 ONLY if job directly needs Golang OR Solidity/EVM/blockchain.
 Give 4 if strong overlap but 1-2 gaps.
 Give 3 if partial (e.g. Rust-only, Python-only with some blockchain).
 Penalise: wrong stack(PHP/Java/Ruby/.NET/mobile/frontend/ML), management, sales, non-engineering.
+Candidate is in India and wants fully-remote roles only (workable from India). Score 1 if job is onsite or hybrid anywhere (including India), or requires US/EU/UAE work authorization, citizenship, or residency ("US only", "must be located in the US", etc). Remote-from-anywhere and remote-in-India jobs are fine.
 
 Return ONLY this JSON: {{"score":<1-5>,"reason":"<max 15 words>"}}"""
 

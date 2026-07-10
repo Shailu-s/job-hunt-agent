@@ -8,17 +8,21 @@ Stage 3: Sheets    — push ALL scored jobs (P1/P2/P3) sorted by priority
 """
 
 import argparse
+import glob
 import json
 import logging
+import logging.handlers
 import os
 import sys
+import time
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 
 from stages.discover import discover_jobs
+from stages.liveness import check_alive
 from stages.score import score_jobs
-from stages.sheets import push_to_sheets
+from stages.sheets import get_existing_urls, push_to_sheets
 
 
 def setup_logging(log_file: str = "agent.log"):
@@ -27,7 +31,7 @@ def setup_logging(log_file: str = "agent.log"):
         level=logging.INFO, format=fmt, datefmt="%Y-%m-%d %H:%M:%S",
         handlers=[
             logging.StreamHandler(sys.stdout),
-            logging.FileHandler(log_file, mode="a"),
+            logging.handlers.RotatingFileHandler(log_file, maxBytes=2_000_000, backupCount=3),
         ],
     )
 
@@ -80,6 +84,45 @@ def _persist_stage_artifacts(logger: logging.Logger, stage_name: str, jobs: list
     logger.info("Artifact saved: %s", txt_path)
 
 
+def _cleanup_old_artifacts(logger: logging.Logger, max_age_days: int = 14):
+    cutoff = time.time() - (max_age_days * 24 * 60 * 60)
+    removed = 0
+    for pattern in ("generated/*.json", "generated/*.txt"):
+        for path in glob.glob(pattern):
+            try:
+                if os.path.getmtime(path) < cutoff:
+                    os.remove(path)
+                    removed += 1
+            except OSError as e:
+                logger.warning("Could not remove old artifact %s: %s", path, e)
+    if removed:
+        logger.info("Cleaned up %d generated artifacts older than %d days", removed, max_age_days)
+
+
+def _apply_liveness(scored: list[dict], logger: logging.Logger, limit: int = 40) -> list[dict]:
+    sources = {"linkedin", "indeed"}
+    checked = 0
+    dead_urls: set[str] = set()
+    for job in scored:
+        if checked >= limit:
+            break
+        if job.get("priority") not in {"P1", "P2", "P3"}:
+            continue
+        source = (job.get("source") or "").lower()
+        if source not in sources:
+            continue
+        checked += 1
+        if not check_alive(job):
+            dead_urls.add(job.get("url", ""))
+        if checked < limit:
+            time.sleep(0.5)
+
+    alive = [job for job in scored if job.get("url", "") not in dead_urls]
+    pushable = sum(1 for job in alive if job.get("priority") in {"P1", "P2", "P3"})
+    logger.info("Liveness: %d checked, %d dead, %d pushed", checked, len(dead_urls), pushable)
+    return alive
+
+
 def load_offline_test_jobs() -> list[dict]:
     """Small deterministic dataset for offline smoke testing."""
     return [
@@ -114,10 +157,12 @@ def run(
     dry_run: bool = False,
     no_llm: bool = False,
     offline_test_data: bool = False,
+    no_liveness: bool = False,
 ):
     load_dotenv()
     setup_logging()
     logger = logging.getLogger("agent")
+    _cleanup_old_artifacts(logger)
 
     start = datetime.now(timezone.utc)
     logger.info("=" * 60)
@@ -160,6 +205,16 @@ def run(
         logger.warning("No jobs found. Exiting.")
         return
 
+    sheet_id = os.getenv("GOOGLE_SHEET_ID", "")
+    if not dry_run and sheet_id and sheet_id != "your_google_sheet_id_here":
+        existing_urls = get_existing_urls(sheet_id)
+        before = len(jobs)
+        jobs = [job for job in jobs if job.get("url", "") not in existing_urls]
+        logger.info("Sheet dedup: skipped %d already in sheet", before - len(jobs))
+        if not jobs:
+            logger.warning("No new jobs after sheet dedup. Exiting.")
+            return
+
     # ------------------------------------------------------------------
     # Stage 2: Score ALL jobs + cover letters for P1/P2
     # ------------------------------------------------------------------
@@ -176,11 +231,17 @@ def run(
     skip = [j for j in scored if j.get("priority") == "skip"]
     logger.info("P1=%d  P2=%d  P3=%d  skip=%d", len(p1), len(p2), len(p3), len(skip))
 
+    if not dry_run and not no_liveness:
+        scored = _apply_liveness(scored, logger)
+        p1   = [j for j in scored if j.get("priority") == "P1"]
+        p2   = [j for j in scored if j.get("priority") == "P2"]
+        p3   = [j for j in scored if j.get("priority") == "P3"]
+        skip = [j for j in scored if j.get("priority") == "skip"]
+
     # ------------------------------------------------------------------
     # Stage 3: Push ALL (P1/P2/P3) to Sheets, sorted by priority
     # ------------------------------------------------------------------
     logger.info("\n--- Stage 3: PUSH TO SHEETS ---")
-    sheet_id = os.getenv("GOOGLE_SHEET_ID", "")
     if dry_run:
         logger.info("[DRY RUN] Would push %d jobs to Sheets", len(scored))
         for j in scored[:5]:
@@ -217,11 +278,14 @@ def main():
                         help="Disable OpenAI calls; use offline heuristic scoring and skip cover letters")
     parser.add_argument("--offline-test-data", action="store_true",
                         help="Skip scraping and use local sample jobs for smoke testing")
+    parser.add_argument("--no-liveness", action="store_true",
+                        help="Skip expired-listing checks before pushing to Sheets")
     args = parser.parse_args()
     run(
         dry_run=args.dry_run,
         no_llm=args.no_llm,
         offline_test_data=args.offline_test_data,
+        no_liveness=args.no_liveness,
     )
 
 
