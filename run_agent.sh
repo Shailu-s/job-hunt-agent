@@ -15,6 +15,8 @@ echo "========================================" >> "$LOG"
 echo "Cron run: $(date)" >> "$LOG"
 echo "========================================" >> "$LOG"
 
-"$PYTHON" agent.py >> "$LOG" 2>&1
+# agent.py already logs to agent.log via its rotating file handler;
+# capture only uncaught output separately to avoid duplicate lines.
+"$PYTHON" agent.py >> "$DIR/cron.log" 2>&1
 
 echo "Cron run complete: $(date)" >> "$LOG"
