@@ -236,56 +236,80 @@ def _normalize_job(
 
 
 # ---------------------------------------------------------------------------
-# Location filter — India-only office jobs, plus remote-from-anywhere
+# Location filter — remote-only (workable from India)
 # ---------------------------------------------------------------------------
-# Rule: keep a job if it is in India OR is remote OR its location is unknown.
-# Drop only jobs whose location clearly points to a non-India office.
-# Niche sources (web3.career / remoteok / cryptojobslist) carry no usable
-# location and are remote by nature, so they pass via "location_unknown".
-
-_INDIA_TERMS = [
-    "india", "bharat",
-    "bangalore", "bengaluru", "mumbai", "bombay", "delhi", "new delhi",
-    "gurugram", "gurgaon", "noida", "pune", "hyderabad", "chennai",
-    "kolkata", "calcutta", "ahmedabad", "indore", "bhopal", "jaipur",
-    "kochi", "cochin", "thiruvananthapuram", "trivandrum", "coimbatore",
-    "chandigarh", "mohali", "lucknow", "nagpur", "surat", "vadodara",
-    "visakhapatnam", "vizag", "mysore", "mysuru", "mangalore", "nashik",
-    "dehradun", "bhubaneswar", "guwahati", "raipur", "ranchi", "patna",
-    "karnataka", "maharashtra", "telangana", "tamil nadu", "kerala",
-    "gujarat", "haryana", "uttar pradesh", "rajasthan", "punjab", "ncr",
-    "west bengal", "madhya pradesh", "andhra pradesh", "odisha",
-]
+# Rule (remote-only policy): the candidate is India-based and takes ONLY fully
+# remote roles workable from India. Keep remote-from-anywhere / remote-in-India
+# jobs and unknown-location niche-board jobs. Drop onsite/hybrid roles anywhere
+# (including India) and "remote but region-locked" roles (US-only, EU-only, ...).
 
 _REMOTE_TERMS = [
     "remote", "work from home", "wfh", "anywhere", "fully remote",
     "remote-first", "remote first",
 ]
 
+# Strong signals that a role is genuinely fully remote (used to override an
+# incidental "onsite"/"hybrid" mention elsewhere in the description).
+_FULLY_REMOTE_TERMS = [
+    "fully remote", "100% remote", "remote-first", "remote first",
+    "work from anywhere", "remote (anywhere)", "remote, anywhere",
+]
+
+# Remote-but-restricted-to-a-region phrasing that excludes working from India.
+_RESTRICTED_REMOTE_RE = [re.compile(p, re.IGNORECASE) for p in [
+    r"\bus[- ]?only\b", r"\bu\.s\.?\s*only\b", r"\busa[- ]?only\b",
+    r"\bus[- ]based\b", r"\bu\.s\.[- ]based\b", r"\busa[- ]based\b",
+    r"\blocated in the (us|usa|united states)\b",
+    r"\bauthori[sz]ed to work in the (us|usa|united states)\b",
+    r"\bus work authori[sz]ation\b", r"\bus citizen(ship)?\b",
+    r"\bgreen card\b", r"\bw2 only\b", r"\bwithin the united states\b",
+    r"\b(eu|europe|uk|emea|north america|americas|latam|canada) only\b",
+    r"\bmust be (based|located) in(?!.{0,40}(india|apac|asia))",
+    r"\bremote[ ,(-]+\(?(usa?|u\.s\.?|united states|north america|canada|europe|uk|emea|latam)\)?(\b|$)",
+]]
+
+_ONSITE_TERMS = ["onsite", "on-site", "on site", "in office", "in-office", "hybrid"]
+
 
 def _passes_location(job: dict) -> tuple[bool, str]:
     """
-    Keep India jobs, remote jobs, and jobs with unknown location.
-    Drop jobs that are clearly a non-India office.
+    Remote-only policy: keep fully remote jobs workable from India and
+    unknown-location niche-board jobs. Drop region-locked remote, onsite,
+    and hybrid roles — India offices included.
     """
     loc = (job.get("location") or "").lower().strip()
     title = (job.get("title") or "").lower()
-    desc = (job.get("description") or "")[:400].lower()
+    desc = (job.get("description") or "")[:800].lower()
     blob = f"{loc} {title} {desc}"
 
+    # 1. Region-locked "remote" (US-only etc.) — not workable from India.
+    for pattern in _RESTRICTED_REMOTE_RE:
+        m = pattern.search(blob)
+        if m:
+            return False, f"restricted_remote:{m.group(0)[:30]}"
+
+    # 2. Onsite/hybrid anywhere (India included) unless clearly fully remote.
+    if any(t in blob for t in _ONSITE_TERMS):
+        fully_remote = job.get("is_remote") or any(t in blob for t in _FULLY_REMOTE_TERMS)
+        if not fully_remote:
+            return False, "onsite_or_hybrid"
+
+    # 3. Remote signal → keep.
     if job.get("is_remote"):
         return True, "remote_flag"
     if any(t in blob for t in _REMOTE_TERMS):
         return True, "remote_text"
+
+    # 4. Niche boards carry no location and are remote by nature.
     if not loc:
         return True, "location_unknown"
-    if any(t in loc for t in _INDIA_TERMS):
-        return True, "india"
-    return False, f"foreign_office:{loc[:40]}"
+
+    # 5. A named location with no remote signal is an office role.
+    return False, f"no_remote_signal:{loc[:40]}"
 
 
 def location_filter(jobs: list[dict]) -> list[dict]:
-    """Keep India + remote + unknown-location jobs. Log what was dropped."""
+    """Remote-only policy: keep remote + unknown-location jobs. Log drops per reason."""
     kept, dropped = [], []
     for job in jobs:
         ok, reason = _passes_location(job)
@@ -686,6 +710,87 @@ def scrape_crypto_rss(return_errors: bool = False):
     return jobs
 
 
+
+# ---------------------------------------------------------------------------
+# Source 6: jobstash.xyz — crypto-native job aggregator (public middleware API)
+# ---------------------------------------------------------------------------
+
+JOBSTASH_API_URL = "https://middleware.jobstash.xyz/jobs/list"
+JOBSTASH_JOB_BASE = "https://jobstash.xyz/jobs"
+
+
+def scrape_jobstash(
+    pages: int = 2,
+    limit: int = 100,
+    return_errors: bool = False,
+):
+    """
+    Fetch recent jobs from the JobStash middleware API (newest first).
+    Jobs carry real epoch timestamps, locationType (REMOTE/...), and tags;
+    the relevance prefilter and remote-only location filter clean the rest.
+    """
+    jobs: list[dict] = []
+    errors = 0
+    for page in range(1, pages + 1):
+        logger.info("JobStash: fetching page %d (limit=%d)", page, limit)
+        try:
+            resp = _SESSION.get(
+                JOBSTASH_API_URL,
+                params={"page": page, "limit": limit},
+                timeout=20,
+            )
+            resp.raise_for_status()
+            data = resp.json().get("data", [])
+            if not data:
+                break
+            added = 0
+            for item in data:
+                if not isinstance(item, dict) or not item.get("title"):
+                    continue
+                org = item.get("organization") or {}
+                company = org.get("name") if isinstance(org, dict) else None
+                url = item.get("url") or ""
+                if not url and item.get("shortUUID"):
+                    url = f"{JOBSTASH_JOB_BASE}/{item['shortUUID']}"
+                tags = item.get("tags") or []
+                tag_names = ", ".join(
+                    t.get("name", "") for t in tags if isinstance(t, dict)
+                )
+                desc_parts = [
+                    item.get("summary") or "",
+                    item.get("description") or "",
+                    " ".join(item.get("requirements") or []),
+                    f"Tags: {tag_names}" if tag_names else "",
+                ]
+                date_posted = None
+                ts = item.get("timestamp")
+                if isinstance(ts, (int, float)) and ts > 0:
+                    date_posted = datetime.fromtimestamp(ts / 1000, tz=timezone.utc).date()
+                jobs.append(
+                    _normalize_job(
+                        title=item.get("title", ""),
+                        company=company or "Unknown",
+                        url=url,
+                        description=" ".join(p for p in desc_parts if p),
+                        source="jobstash",
+                        date_posted=date_posted,
+                        location=item.get("location", ""),
+                        is_remote=(item.get("locationType") == "REMOTE"),
+                    )
+                )
+                added += 1
+            logger.info("JobStash: +%d for page %d", added, page)
+            time.sleep(0.5)
+        except Exception as e:
+            errors += 1
+            logger.error("JobStash failed for page %d: %s", page, e)
+            break
+
+    if return_errors:
+        return jobs, errors
+    return jobs
+
+
 # ---------------------------------------------------------------------------
 # Deduplication & age filter
 # ---------------------------------------------------------------------------
@@ -783,6 +888,7 @@ def discover_jobs(
         "remoteok": {"fetched": 0, "kept_after_age": 0, "errors": 0},
         "cryptocurrencyjobs": {"fetched": 0, "kept_after_age": 0, "errors": 0},
         "cryptojobslist": {"fetched": 0, "kept_after_age": 0, "errors": 0},
+        "jobstash": {"fetched": 0, "kept_after_age": 0, "errors": 0},
     }
 
     # 1. python-jobspy (LinkedIn + Indeed, multi-region, age-filtered strictly)
@@ -850,6 +956,20 @@ def discover_jobs(
     }
     all_jobs.extend(crypto_jobs)
     logger.info("CryptoJobsList: %d", len(crypto_jobs))
+
+    # 6. JobStash (crypto-native aggregator; real dates)
+    scraped_jobstash, jobstash_errors = scrape_jobstash(
+        pages=config.get("jobstash_pages", 2),
+        return_errors=True,
+    )
+    jobstash_jobs = _filter_recent(scraped_jobstash, niche_max_age, unknown_date_policy)
+    source_summary["jobstash"] = {
+        "fetched": len(scraped_jobstash),
+        "kept_after_age": len(jobstash_jobs),
+        "errors": jobstash_errors,
+    }
+    all_jobs.extend(jobstash_jobs)
+    logger.info("JobStash after age filter: %d", len(jobstash_jobs))
     logger.info("Stage 1 source summary: %s", source_summary)
 
     raw_jobs = list(all_jobs)
@@ -858,7 +978,7 @@ def discover_jobs(
     deduped_jobs = _deduplicate(all_jobs)
     logger.info("After dedup: %d", len(deduped_jobs))
 
-    # Location filter — India + remote + unknown only (drop foreign offices)
+    # Location filter — remote-only policy (workable from India)
     located_jobs = location_filter(deduped_jobs)
 
     # Relevance prefilter (A+B)

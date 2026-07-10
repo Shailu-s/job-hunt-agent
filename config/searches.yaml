@@ -78,6 +78,9 @@ web3career_pages: 3   # pages per tag (16 jobs/page)
 cryptocurrencyjobs_paths:
   - /engineering/
 
+# jobstash.xyz middleware API — pages of 100 most-recent jobs to fetch
+jobstash_pages: 2
+
 # max age for niche sources (posts less frequently than LinkedIn/Indeed)
 niche_sources_max_age_hours: 336   # 14 days
 unknown_date_policy: keep
