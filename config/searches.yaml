@@ -2,7 +2,7 @@ searches:
   # --- blockchain / web3 ---
   - term: "blockchain developer"
     locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
       - { location: "India", country_indeed: "India" }
       - { location: "United Arab Emirates", country_indeed: "united arab emirates" }
     sites: [linkedin, indeed]
@@ -11,7 +11,7 @@ searches:
 
   - term: "golang backend engineer"
     locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
       - { location: "India", country_indeed: "India" }
       - { location: "United Arab Emirates", country_indeed: "united arab emirates" }
     sites: [linkedin, indeed]
@@ -20,7 +20,7 @@ searches:
 
   - term: "smart contract developer"
     locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
       - { location: "India", country_indeed: "India" }
     sites: [linkedin, indeed]
     hours_old: 48
@@ -28,7 +28,7 @@ searches:
 
   - term: "solidity engineer"
     locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
       - { location: "India", country_indeed: "India" }
       - { location: "United Arab Emirates", country_indeed: "united arab emirates" }
     sites: [linkedin, indeed]
@@ -37,7 +37,7 @@ searches:
 
   - term: "DeFi engineer"
     locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
       - { location: "India", country_indeed: "India" }
     sites: [linkedin, indeed]
     hours_old: 48
@@ -45,7 +45,7 @@ searches:
 
   - term: "protocol engineer"
     locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, zip_recruiter, google] }
+      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
       - { location: "India", country_indeed: "India" }
     sites: [linkedin, indeed]
     hours_old: 48

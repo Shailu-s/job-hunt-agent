@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 MODEL            = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 MAX_TOKENS       = 60    # score JSON: {"score":5,"reason":"...20 words..."}
 COVER_MAX_TOKENS = 220   # ~150 words cover letter
-DESC_CHARS       = 300   # job description chars sent to AI (was 600, cut in half)
+DESC_CHARS       = 600   # job description chars sent to AI
 
 SCORE_PROMPT = """\
 Score job fit. Candidate: Senior Backend+Blockchain Engineer, 6yrs, expert Golang+Solidity.
@@ -36,7 +36,8 @@ Description: {description}
 Rules: 5=perfect(core skills match exactly) 4=strong(minor gap) 3=partial 2=weak 1=irrelevant
 Give 5 ONLY if job directly needs Golang OR Solidity/EVM/blockchain.
 Give 4 if strong overlap but 1-2 gaps.
-Give 3 if partial (e.g. Rust-only, Python-only with some blockchain).
+Rust IS one of the candidate's skills: a Rust backend/blockchain role is NEVER 1-2. Give it 4 if senior backend + web3/blockchain, else 3.
+Give 3 if partial (e.g. Python-only with some blockchain).
 Penalise: wrong stack(PHP/Java/Ruby/.NET/mobile/frontend/ML), management, sales, non-engineering.
 Candidate is in India and wants fully-remote roles only (workable from India). Score 1 if job is onsite or hybrid anywhere (including India), or requires US/EU/UAE work authorization, citizenship, or residency ("US only", "must be located in the US", etc). Remote-from-anywhere and remote-in-India jobs are fine.
 

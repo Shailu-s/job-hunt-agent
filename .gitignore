@@ -9,3 +9,4 @@ agent.log
 *.log
 generated/
 Shailendra_2.pdf
+agent.log.*

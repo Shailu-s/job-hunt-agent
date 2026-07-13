@@ -17,6 +17,21 @@ echo "========================================" >> "$LOG"
 
 # agent.py already logs to agent.log via its rotating file handler;
 # capture only uncaught output separately to avoid duplicate lines.
-"$PYTHON" agent.py >> "$DIR/cron.log" 2>&1
+# caffeinate keeps the Mac awake for the whole run (-u forces full wake from
+# the launchd DarkWake; -s only holds on AC, -i covers battery idle sleep).
+# The watchdog kills the run after 45 min so a hung scrape can never wedge launchd.
+MAX_RUNTIME=2700
 
-echo "Cron run complete: $(date)" >> "$LOG"
+/usr/bin/caffeinate -imsu "$PYTHON" agent.py >> "$DIR/cron.log" 2>&1 &
+AGENT_PID=$!
+( sleep "$MAX_RUNTIME" && kill "$AGENT_PID" 2>/dev/null && echo "WATCHDOG: killed run after ${MAX_RUNTIME}s: $(date)" >> "$LOG" ) &
+WATCHDOG_PID=$!
+
+set +e
+wait "$AGENT_PID"
+STATUS=$?
+set -e
+kill "$WATCHDOG_PID" 2>/dev/null || true
+
+echo "Cron run complete (exit $STATUS): $(date)" >> "$LOG"
+exit "$STATUS"

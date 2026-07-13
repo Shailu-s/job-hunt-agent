@@ -946,16 +946,8 @@ def discover_jobs(
     all_jobs.extend(cryptocurrencyjobs)
     logger.info("Cryptocurrency Jobs after age filter: %d", len(cryptocurrencyjobs))
 
-    # 5. CryptoJobsList RSS
-    scraped_crypto, crypto_errors = scrape_crypto_rss(return_errors=True)
-    crypto_jobs = _filter_recent(scraped_crypto, niche_max_age, unknown_date_policy)
-    source_summary["cryptojobslist"] = {
-        "fetched": len(scraped_crypto),
-        "kept_after_age": len(crypto_jobs),
-        "errors": crypto_errors,
-    }
-    all_jobs.extend(crypto_jobs)
-    logger.info("CryptoJobsList: %d", len(crypto_jobs))
+    # 5. CryptoJobsList RSS — removed 2026-07: feed returns 0 entries (dead).
+    # source_summary keeps its zeroed "cryptojobslist" entry for schema stability.
 
     # 6. JobStash (crypto-native aggregator; real dates)
     scraped_jobstash, jobstash_errors = scrape_jobstash(
