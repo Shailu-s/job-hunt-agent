@@ -81,6 +81,12 @@ cryptocurrencyjobs_paths:
 # jobstash.xyz middleware API — pages of 100 most-recent jobs to fetch
 jobstash_pages: 2
 
+# a16z portfolio job board (Consider.com API) — remote Engineering jobs only
+a16z_max_jobs: 400
+
+# YC company job posts via the official Hacker News API (~30 live posts)
+hn_jobs_max_items: 50
+
 # max age for niche sources (posts less frequently than LinkedIn/Indeed)
-niche_sources_max_age_hours: 336   # 14 days
+niche_sources_max_age_hours: 168   # 7 days — older listings are usually filled/stale
 unknown_date_policy: keep

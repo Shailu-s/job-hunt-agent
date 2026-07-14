@@ -35,6 +35,14 @@ Verify GitHub Actions is actually working:
 3. If LinkedIn is blocked on runners, keep the noon local run as the LinkedIn sweep; otherwise
    consider retiring launchd.
 
+## Noise policy (2026-07-14, per Shailendra)
+
+Zero tolerance for noise rows: no expired listings, no stale posts, no onsite/hybrid,
+no country-locked "remote" (a US-city remote posting is assumed US-restricted unless the
+description says remote-from-anywhere/India-eligible — enforced in the score prompt).
+Prefer missing a borderline job over pushing a noise row. Stale rows are moved to the
+sheet's **Archive** tab, never left in the main list. Niche source age window: 7 days.
+
 ## Conventions
 
 - Never commit `.env`, `credentials.json`, `token.json` (gitignored).

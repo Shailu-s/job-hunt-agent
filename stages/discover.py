@@ -288,7 +288,13 @@ def _passes_location(job: dict) -> tuple[bool, str]:
         if m:
             return False, f"restricted_remote:{m.group(0)[:30]}"
 
-    # 2. Onsite/hybrid anywhere (India included) unless clearly fully remote.
+    # 2a. Onsite/hybrid stated in the location field itself is authoritative —
+    # scraper remote flags are often stale on hybrid postings.
+    if any(t in loc for t in _ONSITE_TERMS):
+        if not any(t in blob for t in _FULLY_REMOTE_TERMS):
+            return False, f"onsite_in_location:{loc[:30]}"
+
+    # 2b. Onsite/hybrid anywhere else (India included) unless clearly fully remote.
     if any(t in blob for t in _ONSITE_TERMS):
         fully_remote = job.get("is_remote") or any(t in blob for t in _FULLY_REMOTE_TERMS)
         if not fully_remote:
@@ -792,6 +798,134 @@ def scrape_jobstash(
 
 
 # ---------------------------------------------------------------------------
+# Source 7: a16z portfolio job board (Consider.com public API)
+# ---------------------------------------------------------------------------
+# One POST returns every remote Engineering job across the a16z portfolio.
+# Jobs carry real timestamps, a `remote` flag, and direct ATS apply URLs
+# (Greenhouse/Lever), so liveness checks and dedup work on the real posting.
+
+A16Z_API_URL = "https://portfoliojobs.a16z.com/api-boards/search-jobs"
+A16Z_BOARD_ID = "andreessen-horowitz"
+
+
+def scrape_a16z(max_jobs: int = 400, return_errors: bool = False):
+    """Fetch remote Engineering jobs from the a16z portfolio board."""
+    jobs: list[dict] = []
+    errors = 0
+    logger.info("a16z: fetching remote Engineering jobs (max %d)", max_jobs)
+    try:
+        resp = _SESSION.post(
+            A16Z_API_URL,
+            json={
+                "meta": {"size": max_jobs},
+                "board": {"id": A16Z_BOARD_ID, "isParent": True},
+                "query": {"remoteOnly": True, "departments": ["Engineering"]},
+            },
+            timeout=30,
+        )
+        resp.raise_for_status()
+        for item in resp.json().get("jobs", []):
+            if not isinstance(item, dict) or not item.get("title"):
+                continue
+
+            def _labels(field: str) -> str:
+                return ", ".join(
+                    (v.get("label") or "").removeprefix("resume:")
+                    for v in (item.get(field) or [])
+                    if isinstance(v, dict)
+                )
+
+            # List results carry no free-text description; surface the
+            # structured fields so the prefilter and scorer have signal.
+            desc_parts = [
+                f"Roles: {_labels('jobTypes')}" if item.get("jobTypes") else "",
+                f"Skills: {_labels('skills')}" if item.get("skills") else "",
+                f"Seniority: {_labels('jobSeniorities')}" if item.get("jobSeniorities") else "",
+                f"Markets: {_labels('markets')}" if item.get("markets") else "",
+                f"Min years exp: {item['minYearsExp']}" if item.get("minYearsExp") else "",
+            ]
+            jobs.append(
+                _normalize_job(
+                    title=item.get("title", ""),
+                    company=item.get("companyName", "Unknown"),
+                    url=item.get("url") or item.get("applyUrl") or "",
+                    description=" | ".join(p for p in desc_parts if p),
+                    source="a16z",
+                    date_posted=item.get("timeStamp"),
+                    location=", ".join(item.get("locations") or []),
+                    is_remote=item.get("remote", True),
+                )
+            )
+        logger.info("a16z: +%d remote Engineering jobs", len(jobs))
+    except Exception as e:
+        errors += 1
+        logger.error("a16z board failed: %s", e)
+    if return_errors:
+        return jobs, errors
+    return jobs
+
+
+# ---------------------------------------------------------------------------
+# Source 8: Y Combinator jobs via the official Hacker News API
+# ---------------------------------------------------------------------------
+# YC's own job search (workatastartup.com / ycombinator.com/jobs) is
+# login-walled and bot-blocked, but every YC company job post on HN is public
+# through the Firebase API with real timestamps. Low volume (~30 live posts).
+
+HN_JOBSTORIES_URL = "https://hacker-news.firebaseio.com/v0/jobstories.json"
+HN_ITEM_URL = "https://hacker-news.firebaseio.com/v0/item/{id}.json"
+
+
+def scrape_hn_jobs(max_items: int = 50, return_errors: bool = False):
+    """Fetch YC company job posts from the Hacker News jobstories feed."""
+    jobs: list[dict] = []
+    errors = 0
+    logger.info("HN jobs: fetching jobstories feed")
+    try:
+        ids = _SESSION.get(HN_JOBSTORIES_URL, timeout=15).json() or []
+    except Exception as e:
+        errors += 1
+        logger.error("HN jobstories feed failed: %s", e)
+        if return_errors:
+            return jobs, errors
+        return jobs
+
+    for item_id in ids[:max_items]:
+        try:
+            item = _SESSION.get(HN_ITEM_URL.format(id=item_id), timeout=15).json() or {}
+            title = item.get("title", "")
+            if not title:
+                continue
+            # Titles look like "Acme (YC W25) Is Hiring Senior Backend Engineer"
+            company = title.split(" (YC")[0].strip() if " (YC" in title else "YC startup"
+            date_posted = None
+            if isinstance(item.get("time"), (int, float)):
+                date_posted = datetime.fromtimestamp(item["time"], tz=timezone.utc).date()
+            # HN titles rarely say "remote" explicitly; let the location
+            # filter judge from title+text rather than forcing a flag.
+            text = re.sub(r"<[^>]+>", " ", item.get("text", "") or "")
+            jobs.append(
+                _normalize_job(
+                    title=title,
+                    company=company,
+                    url=item.get("url") or f"https://news.ycombinator.com/item?id={item_id}",
+                    description=text,
+                    source="yc-hn",
+                    date_posted=date_posted,
+                    location="",
+                    is_remote="remote" in (title + text).lower(),
+                )
+            )
+        except Exception as e:
+            errors += 1
+            logger.warning("HN item %s failed: %s", item_id, e)
+    logger.info("HN jobs: +%d YC job posts", len(jobs))
+    if return_errors:
+        return jobs, errors
+    return jobs
+
+
+# ---------------------------------------------------------------------------
 # Deduplication & age filter
 # ---------------------------------------------------------------------------
 
@@ -889,6 +1023,8 @@ def discover_jobs(
         "cryptocurrencyjobs": {"fetched": 0, "kept_after_age": 0, "errors": 0},
         "cryptojobslist": {"fetched": 0, "kept_after_age": 0, "errors": 0},
         "jobstash": {"fetched": 0, "kept_after_age": 0, "errors": 0},
+        "a16z": {"fetched": 0, "kept_after_age": 0, "errors": 0},
+        "yc-hn": {"fetched": 0, "kept_after_age": 0, "errors": 0},
     }
 
     # 1. python-jobspy (LinkedIn + Indeed, multi-region, age-filtered strictly)
@@ -962,6 +1098,34 @@ def discover_jobs(
     }
     all_jobs.extend(jobstash_jobs)
     logger.info("JobStash after age filter: %d", len(jobstash_jobs))
+
+    # 7. a16z portfolio board (remote Engineering; real dates, ATS apply URLs)
+    scraped_a16z, a16z_errors = scrape_a16z(
+        max_jobs=config.get("a16z_max_jobs", 400),
+        return_errors=True,
+    )
+    a16z_jobs = _filter_recent(scraped_a16z, niche_max_age, unknown_date_policy)
+    source_summary["a16z"] = {
+        "fetched": len(scraped_a16z),
+        "kept_after_age": len(a16z_jobs),
+        "errors": a16z_errors,
+    }
+    all_jobs.extend(a16z_jobs)
+    logger.info("a16z after age filter: %d", len(a16z_jobs))
+
+    # 8. YC job posts via the Hacker News API (real dates)
+    scraped_hn, hn_errors = scrape_hn_jobs(
+        max_items=config.get("hn_jobs_max_items", 50),
+        return_errors=True,
+    )
+    hn_jobs = _filter_recent(scraped_hn, niche_max_age, unknown_date_policy)
+    source_summary["yc-hn"] = {
+        "fetched": len(scraped_hn),
+        "kept_after_age": len(hn_jobs),
+        "errors": hn_errors,
+    }
+    all_jobs.extend(hn_jobs)
+    logger.info("YC (HN) after age filter: %d", len(hn_jobs))
     logger.info("Stage 1 source summary: %s", source_summary)
 
     raw_jobs = list(all_jobs)

@@ -31,6 +31,7 @@ Score job fit. Candidate: Senior Backend+Blockchain Engineer, 6yrs, expert Golan
 Skills: {skills}
 
 Job: {title} at {company}
+Location: {location} (remote flag: {is_remote})
 Description: {description}
 
 Rules: 5=perfect(core skills match exactly) 4=strong(minor gap) 3=partial 2=weak 1=irrelevant
@@ -40,6 +41,7 @@ Rust IS one of the candidate's skills: a Rust backend/blockchain role is NEVER 1
 Give 3 if partial (e.g. Python-only with some blockchain).
 Penalise: wrong stack(PHP/Java/Ruby/.NET/mobile/frontend/ML), management, sales, non-engineering.
 Candidate is in India and wants fully-remote roles only (workable from India). Score 1 if job is onsite or hybrid anywhere (including India), or requires US/EU/UAE work authorization, citizenship, or residency ("US only", "must be located in the US", etc). Remote-from-anywhere and remote-in-India jobs are fine.
+If Location names a specific US/EU/UAE/non-India city, assume the remote role is restricted to that country (score 1) UNLESS the description clearly says remote-from-anywhere/worldwide/India-eligible.
 
 Return ONLY this JSON: {{"score":<1-5>,"reason":"<max 15 words>"}}"""
 
@@ -213,6 +215,8 @@ def score_jobs(
                     preferred_roles=slim["preferred_roles"],
                     title=job["title"],
                     company=job["company"],
+                    location=job.get("location") or "unknown",
+                    is_remote=job.get("is_remote", False),
                     description=job.get("description", "")[:DESC_CHARS],
                 )
                 text = _chat(client, prompt, MAX_TOKENS, json_mode=True)
