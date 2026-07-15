@@ -1,0 +1,34 @@
+import unittest
+
+import yaml
+
+
+class SearchConfigTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open("config/searches.yaml") as f:
+            cls.config = yaml.safe_load(f)
+
+    def test_high_value_search_terms_are_configured(self):
+        terms = {search["term"].lower() for search in self.config["searches"]}
+
+        self.assertIn("senior backend engineer golang", terms)
+        self.assertIn("distributed systems engineer golang", terms)
+        self.assertIn("blockchain infrastructure engineer", terms)
+        self.assertIn("l2 rollup engineer", terms)
+        self.assertIn("evm engineer", terms)
+
+    def test_india_searches_allow_hybrid_results_into_pipeline(self):
+        india_locations = [
+            location
+            for search in self.config["searches"]
+            for location in search["locations"]
+            if location["location"] == "India"
+        ]
+
+        self.assertTrue(india_locations)
+        self.assertTrue(all(location.get("is_remote") is False for location in india_locations))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -22,7 +22,8 @@ from dotenv import load_dotenv
 from stages.discover import discover_jobs
 from stages.liveness import check_alive
 from stages.score import score_jobs
-from stages.sheets import get_existing_urls, push_to_sheets
+from stages.identity import job_fingerprint
+from stages.sheets import get_existing_jobs, push_to_sheets
 
 
 def setup_logging(log_file: str = "agent.log"):
@@ -123,6 +124,24 @@ def _apply_liveness(scored: list[dict], logger: logging.Logger, limit: int = 40)
     return alive
 
 
+def _assert_scoring_health(
+    scored: list[dict],
+    logger: logging.Logger,
+    minimum_batch: int = 10,
+):
+    """Fail loudly when a meaningful batch is rejected in its entirety."""
+    pushable = sum(
+        1 for job in scored if job.get("priority") in {"P1", "P2", "P3"}
+    )
+    if len(scored) >= minimum_batch and pushable == 0:
+        message = (
+            f"Scoring anomaly: all {len(scored)} jobs were skipped; "
+            "aborting before Sheet write"
+        )
+        logger.error(message)
+        raise RuntimeError(message)
+
+
 def load_offline_test_jobs() -> list[dict]:
     """Small deterministic dataset for offline smoke testing."""
     return [
@@ -193,7 +212,7 @@ def run(
     else:
         discovery_trace = discover_jobs(
             searches_path="config/searches.yaml",
-            profile_skills=profile.get("skills", []),
+            candidate_profile=profile,
             return_trace=True,
         )
         jobs = discovery_trace["filtered"]
@@ -207,9 +226,16 @@ def run(
 
     sheet_id = os.getenv("GOOGLE_SHEET_ID", "")
     if not dry_run and sheet_id and sheet_id != "your_google_sheet_id_here":
-        existing_urls = get_existing_urls(sheet_id)
+        existing = get_existing_jobs(sheet_id)
         before = len(jobs)
-        jobs = [job for job in jobs if job.get("url", "") not in existing_urls]
+        jobs = [
+            job for job in jobs
+            if job.get("url", "") not in existing.urls
+            and (
+                not job_fingerprint(job)
+                or job_fingerprint(job) not in existing.fingerprints
+            )
+        ]
         logger.info("Sheet dedup: skipped %d already in sheet", before - len(jobs))
         if not jobs:
             logger.warning("No new jobs after sheet dedup. Exiting.")
@@ -221,6 +247,7 @@ def run(
     logger.info("\n--- Stage 2: SCORE + COVER LETTERS ---")
     scored = score_jobs(jobs, profile, api_key=api_key, use_llm=not no_llm)
     _persist_stage_artifacts(logger, "scored_jobs", scored)
+    _assert_scoring_health(scored, logger)
 
     priority_order = {"P1": 0, "P2": 1, "P3": 2, "skip": 3}
     scored.sort(key=lambda j: priority_order.get(j.get("priority", "skip"), 3))

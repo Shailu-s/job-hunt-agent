@@ -3,33 +3,36 @@
 ## Purpose
 
 Daily job-search pipeline for senior backend, Golang, Solidity, and blockchain protocol
-roles. The agent targets USA, India, UAE, and remote opportunities.
+roles. The agent targets worldwide remote roles workable from India, India remote
+roles, and hybrid roles within India.
 
 ## Architecture
 
 ```text
 Stage 1: Discover - multi-source scraping, freshness, location, relevance filters
 Stage 2: Score    - OpenAI score 1-5 plus short reason; cover letter for P1
-Stage 3: Sheets   - append P1/P2/P3 rows, dedupe by Job URL
+Stage 3: Sheets   - append P1/P2/P3 rows, dedupe by URL and canonical company/title
 ```
 
 ## Stage 1 - Discover
 
 `stages/discover.py` uses:
 
-- python-jobspy: LinkedIn and Indeed across USA / India / UAE
+- python-jobspy: LinkedIn, Indeed, and Google across USA/global remote and India
 - USA jobspy searches: ZipRecruiter and Google Jobs as extra sources
 - web3.career filtered pages
 - RemoteOK public API
 - Cryptocurrency Jobs engineering listings
-- CryptoJobsList RSS
+- JobStash, a16z portfolio jobs, and YC/Hacker News jobs
+- Official Greenhouse, Lever, and Ashby company boards
 
 The flow is:
 
 1. Scrape configured searches and niche sources.
 2. Apply freshness filters. Unknown dates follow `unknown_date_policy` (`keep` by default).
-3. Deduplicate by URL and normalized `title+company`.
-4. Keep India, remote, or unknown-location roles; drop clear foreign offices.
+3. Deduplicate by URL and canonical `title+company`.
+4. Keep worldwide/India remote and India hybrid roles; drop onsite-only and
+   country-locked foreign roles.
 5. Apply backend/blockchain relevance filters.
 6. Enrich up to 25 relevant web3.career jobs from their detail pages.
 
@@ -62,8 +65,8 @@ A Priority | B Job Title | C Company | D Location | E Source | F Job URL
 G AI Score | H Match Reason | I Cover Letter | J Date Posted | K Date Found | L Status
 ```
 
-Before scoring live runs, the agent reads existing Sheet URLs and skips already
-tracked jobs to avoid paying to rescore duplicates. Before pushing, it checks
+Before scoring live runs, the agent reads existing Sheet URLs and canonical job
+fingerprints and skips already tracked jobs. Before pushing, it checks
 LinkedIn and Indeed P1/P2/P3 jobs for obvious expired pages. Network errors and
 bot blocks are treated as alive.
 

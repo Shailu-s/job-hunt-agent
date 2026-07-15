@@ -1,0 +1,203 @@
+# Job Hunt Agent Improvement Progress
+
+Last updated: 2026-07-15 16:58 IST
+
+## Objective
+
+Increase the number of genuinely applicable backend and blockchain jobs without
+adding noise. Target worldwide remote roles workable from India, remote roles
+within India, and hybrid roles within India.
+
+## Working rules
+
+- Complete tasks in priority order unless a prerequisite blocks progress.
+- Add or update automated tests for every policy or parser change.
+- Record commands and results in the work log below.
+- Do not weaken eligibility merely to inflate the daily job count.
+- Keep the `Apply now` feed high confidence; introduce a separate `Review` feed
+  for promising jobs with uncertain eligibility.
+
+## Progress
+
+| ID | Task | Status | Acceptance check |
+|---|---|---|---|
+| P0.1 | Centralize Candidate Eligibility policy | Complete | Discovery and scoring consume one policy; India hybrid is accepted |
+| P0.2 | Synchronize `config/profile.json` with `general-1 copy.pdf` | Complete | Qiro/current dates/contact links and recent evidence are present |
+| P0.3 | Improve role-specific scoring context | Complete | Backend evidence is no longer omitted by the 15-skill truncation |
+| P0.4 | Add scraper parser fixtures | Complete | web3.career layout/date/company/location regression is tested |
+| P0.5 | Add source-health and funnel anomaly guards | Complete | Zero dated jobs and all-skip runs are surfaced as failures/alerts |
+| P0.6 | Harden OpenAI failure handling | Complete | connection/timeouts retry; failed scoring does not silently lose jobs |
+| P0.7 | Make Sheet dedup fail closed | Complete | auth/read failure cannot masquerade as an empty Sheet |
+| P1.1 | Expand backend/blockchain search vocabulary | Complete | Go, distributed systems, platform, EVM, L2 and Web3 backend queries covered |
+| P1.2 | Replace blanket title exclusions with profile policy | Complete | infrastructure/staff/full-stack/lead roles are evaluated, not blindly dropped |
+| P1.3 | Introduce `Apply now` and `Review` lanes | Complete | uncertain but plausible jobs remain visible without polluting high confidence |
+| P1.4 | Add canonical cross-source deduplication | Complete | same company/title job is merged despite different source URLs |
+| P2.1 | Add BNB Chain ecosystem source | Skipped | Owner requested that the Getro API task be ignored |
+| P2.2 | Add direct Greenhouse/Lever/Ashby company-board adapters | Complete | stable ATS jobs include real dates, locations, and apply URLs |
+| P2.3 | Refactor discovery into source adapters plus one runner | Pending | shared freshness/health/metrics behavior has one interface |
+| P2.4 | Add structured `DiscoveryRun` funnel reporting | Pending | fetched → fresh → eligible → relevant → new → scored → pushed is recorded |
+| P3.1 | Deepen canonical Job model and identity | Pending | date provenance and snapshots do not rely on shared mutable dictionaries |
+| P3.2 | Improve Sheet application workflow | Pending | eligibility, confidence, resume variant, applied/follow-up fields supported |
+| P3.3 | Create backend and blockchain resume variants | Pending | each scored job selects the relevant evidence/resume variant |
+
+## Decisions
+
+- Current user preference overrides the old remote-only policy: hybrid roles
+  within India are eligible.
+- BNB Chain's Getro board blocks ordinary automated HTTP clients and advertises
+  API access. Do not add bot-evasion scraping; prefer authorized access or the
+  underlying companies' ATS boards.
+- The existing Google Sheet is the tracking adapter, but its current 115-row
+  backlog means precision and workflow must improve before maximizing volume.
+
+## Work log
+
+### 2026-07-15 16:38 IST — Started
+
+- Converted the architecture, search, Sheet, and resume audit into this ordered
+  implementation ledger.
+- Preserved the user's untracked `general-1 copy.pdf`; no cleanup or Git mutation.
+- Baseline from the audit: 11 tests pass; July 15 fetched 780 jobs but pushed 0;
+  the Sheet contains 115 job rows.
+- Next: implement P0.1 with policy tests before changing production behavior.
+
+### 2026-07-15 16:40 IST — P0.1 complete
+
+- Added `stages/eligibility.py` as the single profile-driven location and work-
+  authorization policy used by discovery and scoring.
+- Changed intended behavior: hybrid roles within India are eligible; foreign
+  hybrid and onsite-only roles remain ineligible.
+- The scorer now respects the deterministic eligibility decision instead of
+  inventing a location restriction for an already-accepted job.
+- Replaced duplicated scorer location prose with rules rendered by the policy.
+- Verification: `python -m unittest discover -s tests -v` — 14 tests passed;
+  `python -m py_compile agent.py stages/*.py` — passed.
+- Next: P0.2, synchronize the candidate profile with the supplied resume.
+
+### 2026-07-15 16:41 IST — P0.2 complete
+
+- Updated `config/profile.json` from `general-1 copy.pdf`: Qiro Finance is now
+  current, Tokamak has an end date, Syvora naming matches the supplied resume,
+  and the current GitHub/LinkedIn/email details are present.
+- Added current Qiro vault/accounting evidence, Tokamak RAG adoption, current
+  cross-chain/AI skills, and recent projects.
+- Recorded job preferences explicitly, including India hybrid eligibility.
+- Verification: JSON parsing passed and all 14 tests passed.
+- Next: P0.3, select role-specific skills and achievements for scoring and cover
+  letters instead of truncating the first 15 profile skills.
+
+### 2026-07-15 16:43 IST — P0.3 complete
+
+- Replaced first-15-skill truncation with per-job skill selection.
+- Added per-job selection of three verified resume achievements.
+- Cover letters now receive role-specific evidence and up to 1,500 characters
+  of the job description.
+- Added tests proving backend roles receive gRPC/PostgreSQL/AWS context and vault
+  roles receive current Qiro ERC-4626 evidence.
+
+### 2026-07-15 16:43 IST — P0.4 complete
+
+- Added a saved web3.career 2026-layout fixture and parser regression test.
+- Fixed relative age parsing for hours, days, weeks, months, and years; the July
+  15 `12h` format now becomes a known date instead of silently becoming today as
+  an unknown date.
+- Verification: 17 tests passed; Python compilation passed.
+- Next: P0.5, quarantine structurally unhealthy source output and fail loudly on
+  anomalous all-skip scoring runs.
+
+### 2026-07-15 16:45 IST — P0.5 complete
+
+- web3.career output is quarantined if fewer than 50% of fetched jobs contain
+  real dates; this turns a parser layout change into a visible source failure.
+- Runs with at least 10 scored jobs and zero P1/P2/P3 results now abort before a
+  Sheet write instead of reporting a misleading success.
+
+### 2026-07-15 16:45 IST — P0.6 complete
+
+- OpenAI connection and timeout errors now use the existing 1s/2s/4s retries.
+- A job that still cannot be scored is retained as a capped P3 review candidate
+  with `scoring_status=fallback`; it no longer disappears from the run.
+
+### 2026-07-15 16:45 IST — P0.7 complete
+
+- Sheet URL reads now raise `SheetAccessError` on authentication, credentials,
+  or read failures instead of returning an unsafe empty set.
+- Verification: 23 tests passed; Python compilation passed.
+- Next: P1.1, expand search vocabulary while keeping per-query volume bounded.
+
+### 2026-07-15 16:47 IST — P1.1 complete
+
+- Added bounded searches for senior Go backend, Go distributed systems,
+  blockchain infrastructure, L2 rollups, and EVM engineering.
+- Removed UAE-specific searches that consumed runtime but did not match the
+  stated location policy; foreign coverage remains through remote USA/global
+  listings and niche remote boards.
+- India JobSpy searches no longer force `is_remote=True`, allowing hybrid jobs
+  to reach deterministic eligibility while onsite jobs are still rejected.
+- Added configuration tests; 25 tests now pass.
+- Next: P1.2, remove blanket exclusions that hide relevant infrastructure,
+  staff, technical-lead, security, and blockchain full-stack roles.
+
+### 2026-07-15 16:49 IST — P1.2 complete
+
+- Removed blanket title blocks for Staff/Principal, infrastructure, technical
+  lead, security engineer, and full-stack roles.
+- Kept hard blocks for management, non-engineering functions, and clearly wrong
+  stacks; relevant adjacent roles must still pass the core-signal filter and
+  scoring.
+- Added regression coverage for five adjacent senior role families; 26 tests
+  pass.
+- Next: P1.3, map high-confidence jobs to `Apply now` and uncertain/P3/fallback
+  jobs to `Review` using the existing Sheet Status column.
+
+### 2026-07-15 16:51 IST — P1.3 complete
+
+- Added `Apply now` for P1/P2 and `Review` for P3/fallback jobs.
+- Reused the existing Sheet Status column, so no migration is required.
+- Existing manually edited statuses are untouched; only newly appended rows use
+  the lanes.
+- Verification: 27 tests passed; Python compilation passed.
+- Next: P1.4, deduplicate against both canonical company/title identity and URL
+  across prior Sheet rows.
+
+### 2026-07-15 16:54 IST — P1.4 complete
+
+- Added a canonical company/title fingerprint that normalizes HTML entities,
+  senior-title variants, remote/hybrid markers, punctuation, case, and common
+  corporate suffixes.
+- Discovery and Sheet writes deduplicate by URL plus fingerprint; prior Sheet
+  rows are now considered before scoring even when a new source URL appears.
+- Unknown/`nan` companies deliberately do not produce fingerprints.
+- Verification: 30 tests passed; Python compilation passed.
+
+### 2026-07-15 16:54 IST — P2.1 awaiting API access
+
+- Verified that Getro returns an explicit API-access message to automated HTTP
+  requests for the BNB Chain board, including robots/sitemap/RSS paths.
+- Will not add proxy or bot-evasion scraping. To enable the board directly, the
+  owner must obtain access from `api@getro.com`.
+- Proceeding with P2.2: underlying company Greenhouse/Lever/Ashby boards provide
+  a compliant and more stable alternative.
+
+### 2026-07-15 16:58 IST — P2.2 complete
+
+- Added official JSON adapters for Greenhouse, Lever, and Ashby.
+- Configured seven live-verified boards: Fireblocks, Consensys, Offchain Labs,
+  Ledger, Alchemy, Eigen Labs, and OP Labs.
+- All adapters preserve real date, location, remote signal, description, company,
+  and direct job URL before entering the standard freshness/eligibility/relevance
+  funnel.
+- Added normalization tests covering all three ATS formats.
+- Endpoint slug validation returned HTTP 200 for all configured boards. A combined
+  live Python funnel check was interrupted by the execution environment after DNS
+  delays, so the first scheduled run must confirm live fetched/kept counts.
+- Updated `README.md`, `AGENT.md`, and `CLAUDE.md` for the new eligibility policy,
+  lanes, deduplication, and sources.
+- Verification: 31 tests passed; Python compilation passed.
+- Next: P2.3, move source implementations behind adapters and one discovery runner
+  before adding more sources.
+
+### 2026-07-15 — P2.1 closed
+
+- Owner requested that the BNB/Getro API task be ignored. No further work will
+  be spent on API access or board scraping; direct company ATS sources remain.

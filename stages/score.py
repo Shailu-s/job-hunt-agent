@@ -19,19 +19,24 @@ import time
 import openai
 from openai import OpenAI
 
+from stages.eligibility import CandidateEligibilityPolicy
+
 logger = logging.getLogger(__name__)
 
 MODEL            = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 MAX_TOKENS       = 60    # score JSON: {"score":5,"reason":"...20 words..."}
 COVER_MAX_TOKENS = 220   # ~150 words cover letter
 DESC_CHARS       = 600   # job description chars sent to AI
+COVER_DESC_CHARS = 1500
 
 SCORE_PROMPT = """\
 Score job fit. Candidate: Senior Backend+Blockchain Engineer, 6yrs, expert Golang+Solidity.
 Skills: {skills}
+Relevant experience: {evidence}
 
 Job: {title} at {company}
 Location: {location_line}
+Eligibility: eligible ({eligibility_reason})
 Description: {description}
 
 Rules: 5=perfect(core skills match exactly) 4=strong(minor gap) 3=partial 2=weak 1=irrelevant
@@ -40,9 +45,9 @@ Give 4 if strong overlap but 1-2 gaps.
 Rust IS one of the candidate's skills: a Rust backend/blockchain role is NEVER 1-2. Give it 4 if senior backend + web3/blockchain, else 3.
 Give 3 if partial (e.g. Python-only with some blockchain).
 Penalise: wrong stack(PHP/Java/Ruby/.NET/mobile/frontend/ML), management, sales, non-engineering.
-Candidate is in India and wants fully-remote roles only (workable from India). Score 1 if job is onsite or hybrid anywhere (including India), or requires US/EU/UAE work authorization, citizenship, or residency ("US only", "must be located in the US", etc). Remote-from-anywhere and remote-in-India jobs are fine.
-If Location names a specific US/EU/UAE/non-India city, assume the remote role is restricted to that country (score 1) UNLESS the description clearly says remote-from-anywhere/worldwide/India-eligible.
-If Location is not stated, the job came from a remote-jobs board: treat it as remote and score on skills fit; do NOT score 1 just because location is unknown.
+Eligibility policy: {eligibility_rules}
+The deterministic eligibility policy has already accepted this job. Do not reject it
+based only on an unstated location or by inventing an onsite/work-authorization requirement.
 
 Return ONLY this JSON: {{"score":<1-5>,"reason":"<max 15 words>"}}"""
 
@@ -50,6 +55,7 @@ COVER_LETTER_PROMPT = """\
 Cover letter, 3 short paragraphs, max 120 words total.
 Candidate: {name}, Senior Backend & Blockchain Engineer, 6+ years Golang+Solidity.
 Role: {title} at {company}. {description}
+Use this verified experience: {evidence}
 Start: "Dear Hiring Manager,". Para1: why this role. Para2: one relevant achievement. Para3: call to action.
 End: "Sincerely,\\n{name}". No date. No filler."""
 
@@ -59,8 +65,56 @@ def _slim(profile: dict) -> dict:
         "name": profile.get("name", ""),
         "current_title": profile.get("current_title", ""),
         "experience_years": profile.get("experience_years", ""),
-        "skills": ", ".join(profile.get("skills", [])[:15]),
+        "skills": ", ".join(profile.get("skills", [])),
         "preferred_roles": ", ".join(profile.get("preferred_roles", [])[:6]),
+    }
+
+
+_CONTEXT_STOPWORDS = {
+    "and", "the", "for", "with", "from", "using", "build", "built",
+    "engineer", "engineering", "developer", "senior", "role", "systems",
+}
+_BASELINE_SKILLS = {
+    "golang", "solidity", "typescript", "python", "rust", "grpc",
+    "rest apis", "postgresql", "docker", "kubernetes", "aws", "gcp",
+    "evm", "smart contracts", "distributed systems",
+}
+
+
+def _tokens(text: str) -> set[str]:
+    return {
+        token for token in re.findall(r"[a-z0-9+#.-]{3,}", text.lower())
+        if token not in _CONTEXT_STOPWORDS
+    }
+
+
+def _candidate_context(profile: dict, job: dict, skill_limit: int = 24) -> dict[str, str]:
+    """Select skills and verified resume evidence relevant to one job."""
+    job_text = f"{job.get('title', '')} {job.get('description', '')}"
+    job_tokens = _tokens(job_text)
+
+    ranked_skills = []
+    for index, skill in enumerate(profile.get("skills", [])):
+        skill_text = str(skill)
+        skill_lower = skill_text.lower()
+        overlap = len(_tokens(skill_text) & job_tokens)
+        exact = 4 if skill_lower in job_text.lower() else 0
+        baseline = 1 if skill_lower in _BASELINE_SKILLS else 0
+        ranked_skills.append((exact + overlap + baseline, -index, skill_text))
+    ranked_skills.sort(reverse=True)
+    skills = [skill for score, _, skill in ranked_skills if score > 0][:skill_limit]
+
+    bullets = []
+    for experience in profile.get("resume_bullets", {}).get("experience", []):
+        for bullet in experience.get("bullets", []):
+            overlap = len(_tokens(str(bullet)) & job_tokens)
+            bullets.append((overlap, -len(bullets), str(bullet)))
+    bullets.sort(reverse=True)
+    evidence = [bullet for _, _, bullet in bullets[:3]]
+
+    return {
+        "skills": ", ".join(skills),
+        "evidence": " | ".join(evidence),
     }
 
 
@@ -77,6 +131,14 @@ def _location_line(job: dict) -> str:
 
 def _to_priority(score: int) -> str:
     return {5: "P1", 4: "P2", 3: "P3"}.get(score, "skip")
+
+
+def _to_lane(priority: str) -> str:
+    if priority in {"P1", "P2"}:
+        return "Apply now"
+    if priority == "P3":
+        return "Review"
+    return "Skip"
 
 
 def _heuristic_score(job: dict, profile: dict) -> tuple[int, str]:
@@ -173,16 +235,27 @@ def _chat(client: OpenAI, prompt: str, max_tokens: int, json_mode: bool = False)
             delay = delays[attempt]
             logger.warning("OpenAI server error %s; retrying in %ss", e.status_code, delay)
             time.sleep(delay)
+        except (openai.APIConnectionError, openai.APITimeoutError) as e:
+            if attempt == len(delays):
+                raise
+            delay = delays[attempt]
+            logger.warning(
+                "OpenAI connection error (%s); retrying in %ss",
+                type(e).__name__, delay,
+            )
+            time.sleep(delay)
     return ""
 
 
-def _generate_cover_letter(client: OpenAI, job: dict, name: str) -> str:
+def _generate_cover_letter(client: OpenAI, job: dict, profile: dict) -> str:
     """Generate a short cover letter for a P1/P2 job."""
+    context = _candidate_context(profile, job)
     prompt = COVER_LETTER_PROMPT.format(
-        name=name,
+        name=profile.get("name", ""),
         title=job.get("title", ""),
         company=job.get("company", ""),
-        description=(job.get("description", "") or "")[:DESC_CHARS],
+        description=(job.get("description", "") or "")[:COVER_DESC_CHARS],
+        evidence=context["evidence"],
     )
     try:
         return _chat(client, prompt, COVER_MAX_TOKENS)
@@ -204,7 +277,7 @@ def score_jobs(
     """
     client = None
     slim = _slim(profile)
-    name = profile.get("name", "")
+    eligibility_policy = CandidateEligibilityPolicy.from_profile(profile)
     scored = []
     errors = 0
 
@@ -217,17 +290,26 @@ def score_jobs(
     for i, job in enumerate(jobs):
         logger.info("[%d/%d] %s @ %s", i + 1, len(jobs), job["title"], job["company"])
 
+        scoring_status = "llm" if use_llm else "heuristic"
         try:
-            if use_llm:
+            eligibility = eligibility_policy.evaluate(job)
+            if not eligibility.eligible:
+                score = 1
+                reason = f"Ineligible: {eligibility.reason}"[:150]
+            elif use_llm:
+                candidate_context = _candidate_context(profile, job)
                 prompt = SCORE_PROMPT.format(
                     name=slim["name"],
                     current_title=slim["current_title"],
                     experience_years=slim["experience_years"],
-                    skills=slim["skills"],
+                    skills=candidate_context["skills"],
+                    evidence=candidate_context["evidence"],
                     preferred_roles=slim["preferred_roles"],
                     title=job["title"],
                     company=job["company"],
                     location_line=_location_line(job),
+                    eligibility_reason=eligibility.reason,
+                    eligibility_rules=eligibility_policy.prompt_rules(),
                     description=job.get("description", "")[:DESC_CHARS],
                 )
                 text = _chat(client, prompt, MAX_TOKENS, json_mode=True)
@@ -241,7 +323,10 @@ def score_jobs(
         except Exception as e:
             logger.warning("Score failed for '%s': %s", job["title"], e)
             errors += 1
-            continue
+            fallback_score, fallback_reason = _heuristic_score(job, profile)
+            score = min(fallback_score, 3)
+            reason = f"LLM unavailable; review: {fallback_reason}"[:150]
+            scoring_status = "fallback"
 
         priority = _to_priority(score)
 
@@ -251,14 +336,16 @@ def score_jobs(
         job["ai_score"]     = score
         job["match_reason"] = reason
         job["priority"]     = priority
+        job["lane"]         = _to_lane(priority)
         job["cover_letter"] = ""
+        job["scoring_status"] = scoring_status
 
         logger.info("  %s (%d★) — %s", priority, score, reason[:70])
 
         # Generate cover letter for P1 jobs only (5★) — cost saving
         if use_llm and priority == "P1":
             logger.info("  Generating cover letter...")
-            job["cover_letter"] = _generate_cover_letter(client, job, name)
+            job["cover_letter"] = _generate_cover_letter(client, job, profile)
             if job["cover_letter"]:
                 logger.info("  Cover letter: %d chars", len(job["cover_letter"]))
         if use_llm and i < len(jobs) - 1:

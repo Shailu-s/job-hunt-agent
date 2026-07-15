@@ -24,6 +24,21 @@ class SheetsRowTests(unittest.TestCase):
         self.assertEqual(len(row), 12)
         self.assertEqual(row[3], "Remote")
         self.assertEqual(row[5], "https://example.com/job")
+        self.assertEqual(row[11], "Apply now")
+
+    def test_p3_row_uses_review_lane(self):
+        row = _job_to_row(
+            {
+                "priority": "P3",
+                "title": "Rust Backend Engineer",
+                "company": "Example",
+                "url": "https://example.com/review",
+                "ai_score": 3,
+            },
+            "2026-07-15",
+        )
+
+        self.assertEqual(row[11], "Review")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 Job-search agent for senior backend, Golang, Solidity, and blockchain protocol roles.
 It scrapes multiple job sources, filters by freshness/location/relevance, scores fit with
 OpenAI, generates a cover letter for P1 roles, and appends P1/P2/P3 jobs to Google Sheets.
+P1/P2 rows use the `Apply now` status; P3 and scoring fallbacks use `Review`.
 
 Default model: `gpt-4o-mini` at about $0.15/M input tokens and $0.60/M output tokens.
 A full run stays <= $0.05.
@@ -76,15 +77,20 @@ python agent.py --no-liveness
 
 ## Sources
 
-- python-jobspy: LinkedIn and Indeed for USA / India / UAE
+- python-jobspy: LinkedIn, Indeed, and Google for USA/global remote and India remote/hybrid
 - USA jobspy searches also use ZipRecruiter and Google Jobs
 - web3.career filtered pages
 - RemoteOK public API
 - Cryptocurrency Jobs engineering listings
+- Verified official company ATS boards: Fireblocks and Consensys (Greenhouse), Offchain
+  Labs and Ledger (Lever), Alchemy, Eigen Labs, and OP Labs (Ashby)
 - CryptoJobsList RSS
 
 The agent logs a per-source summary at the end of Stage 1. It also enriches up to
 25 relevant web3.career jobs with detail-page text before scoring.
+
+Worldwide remote and India remote jobs are eligible. Hybrid jobs within India are
+eligible; onsite-only and foreign country-locked roles are rejected.
 
 ## Freshness
 

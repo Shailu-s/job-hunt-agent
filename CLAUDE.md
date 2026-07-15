@@ -1,6 +1,6 @@
 # job-hunt-agent — CLAUDE.md
 
-Daily job-hunt agent for **Shailendra Singh** (Senior Backend & Blockchain Engineer, remote-only).
+Daily job-hunt agent for **Shailendra Singh** (Senior Backend & Blockchain Engineer).
 Pipeline: Discover (scrapers) → Score + cover letters (OpenAI `gpt-4o-mini`) → push P1/P2/P3 to Google Sheet.
 
 ## How it runs (two schedules, both active)
@@ -37,11 +37,14 @@ Verify GitHub Actions is actually working:
 
 ## Noise policy (2026-07-14, per Shailendra)
 
-Zero tolerance for noise rows: no expired listings, no stale posts, no onsite/hybrid,
-no country-locked "remote" (a US-city remote posting is assumed US-restricted unless the
-description says remote-from-anywhere/India-eligible — enforced in the score prompt).
+Zero tolerance for noise rows: no expired listings, no stale posts, no onsite-only roles,
+and no country-locked foreign "remote" roles. Worldwide remote and India remote roles are
+eligible; hybrid roles within India are also eligible. Deterministic eligibility is shared
+by discovery and scoring in `stages/eligibility.py`.
 Prefer missing a borderline job over pushing a noise row. Stale rows are moved to the
 sheet's **Archive** tab, never left in the main list. Niche source age window: 7 days.
+
+New rows use two Sheet lanes: P1/P2 → `Apply now`; P3 and scoring fallbacks → `Review`.
 
 ## Conventions
 

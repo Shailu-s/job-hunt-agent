@@ -10,10 +10,13 @@ G: AI Score | H: Match Reason | I: Cover Letter | J: Date Posted | K: Date Found
 
 import logging
 import os
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
+
+from stages.identity import job_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +26,16 @@ HEADER      = [
     "Priority", "Job Title", "Company", "Location", "Source", "Job URL",
     "AI Score", "Match Reason", "Cover Letter", "Date Posted", "Date Found", "Status",
 ]
+
+
+class SheetAccessError(RuntimeError):
+    """The Sheet could not be read safely, so the run must stop."""
+
+
+@dataclass(frozen=True)
+class ExistingJobs:
+    urls: set[str]
+    fingerprints: set[str]
 
 
 def _service(credentials_path: str = "credentials.json"):
@@ -63,16 +76,32 @@ def _ensure_header(svc, sheet_id: str):
         logger.info("Header row upgraded from %d to %d columns", len(existing), len(HEADER))
 
 
-def _existing_urls(svc, sheet_id: str) -> set[str]:
-    """Read column F (Job URL) to find already-inserted jobs."""
+def _existing_jobs(svc, sheet_id: str) -> ExistingJobs:
+    """Read tracked URLs and canonical company/title identities."""
     try:
         result = svc.spreadsheets().values().get(
-            spreadsheetId=sheet_id, range=f"{SHEET_NAME}!F:F"
+            spreadsheetId=sheet_id, range=f"{SHEET_NAME}!A:L"
         ).execute()
-        return {row[0] for row in result.get("values", []) if row}
+        urls: set[str] = set()
+        fingerprints: set[str] = set()
+        for row in result.get("values", [])[1:]:
+            title = row[1] if len(row) > 1 else ""
+            company = row[2] if len(row) > 2 else ""
+            url = row[5] if len(row) > 5 else ""
+            if url:
+                urls.add(url)
+            fingerprint = job_fingerprint({"title": title, "company": company})
+            if fingerprint:
+                fingerprints.add(fingerprint)
+        return ExistingJobs(urls=urls, fingerprints=fingerprints)
     except Exception as e:
-        logger.error("Could not read existing URLs: %s", e)
-        return set()
+        logger.error("Could not read existing jobs: %s", e)
+        raise SheetAccessError("Could not safely read existing Sheet jobs") from e
+
+
+def _existing_urls(svc, sheet_id: str) -> set[str]:
+    """Compatibility helper for callers that only need URLs."""
+    return _existing_jobs(svc, sheet_id).urls
 
 
 def get_existing_urls(
@@ -81,12 +110,22 @@ def get_existing_urls(
 ) -> set[str]:
     sheet_id = sheet_id or os.getenv("GOOGLE_SHEET_ID", "")
     if not sheet_id:
-        logger.error("GOOGLE_SHEET_ID not set.")
-        return set()
+        raise SheetAccessError("GOOGLE_SHEET_ID not set")
     if not os.path.exists(credentials_path):
-        logger.error("credentials.json not found at %s", credentials_path)
-        return set()
+        raise SheetAccessError(f"credentials file not found at {credentials_path}")
     return _existing_urls(_service(credentials_path), sheet_id)
+
+
+def get_existing_jobs(
+    sheet_id: str | None = None,
+    credentials_path: str = "credentials.json",
+) -> ExistingJobs:
+    sheet_id = sheet_id or os.getenv("GOOGLE_SHEET_ID", "")
+    if not sheet_id:
+        raise SheetAccessError("GOOGLE_SHEET_ID not set")
+    if not os.path.exists(credentials_path):
+        raise SheetAccessError(f"credentials file not found at {credentials_path}")
+    return _existing_jobs(_service(credentials_path), sheet_id)
 
 
 def _job_to_row(job: dict, today: str) -> list:
@@ -105,7 +144,7 @@ def _job_to_row(job: dict, today: str) -> list:
         job.get("cover_letter", ""),      # full cover letter text, no truncation
         job.get("date_posted", ""),       # real post date (staleness visible in sheet)
         today,
-        "To Apply",
+        job.get("lane") or ("Review" if job.get("priority") == "P3" else "Apply now"),
     ]
 
 
@@ -132,7 +171,9 @@ def push_to_sheets(
 
     svc = _service(credentials_path)
     _ensure_header(svc, sheet_id)
-    seen = _existing_urls(svc, sheet_id)
+    existing = _existing_jobs(svc, sheet_id)
+    seen_urls = set(existing.urls)
+    seen_fingerprints = set(existing.fingerprints)
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     rows: list[list] = []
@@ -142,10 +183,15 @@ def push_to_sheets(
             continue                          # don't clutter sheet with irrelevant jobs
 
         url = job.get("url", "")
-        if url in seen:
+        fingerprint = job_fingerprint(job)
+        if url in seen_urls or (fingerprint and fingerprint in seen_fingerprints):
             continue                          # already in sheet
 
         rows.append(_job_to_row(job, today))
+        if url:
+            seen_urls.add(url)
+        if fingerprint:
+            seen_fingerprints.add(fingerprint)
 
     if not rows:
         logger.info("No new jobs to push (all duplicates or all skipped)")

@@ -15,6 +15,7 @@ import logging
 import math
 import re
 import time
+import html
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -25,6 +26,9 @@ from bs4 import BeautifulSoup
 from jobspy import scrape_jobs
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+
+from stages.eligibility import CandidateEligibilityPolicy
+from stages.identity import job_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -63,11 +67,11 @@ _SESSION = _build_session()
 _TITLE_BLOCKLIST: list[str] = [
     # seniority mismatches
     r"\bjunior\b", r"\bintern(ship)?\b", r"\bentry.?level\b",
-    r"\bstaff\b", r"\bprincipal\b", r"\bdistinguished\b",
+    r"\bdistinguished\b",
     # management / leadership
     r"\bvp\b", r"\bvice.?president\b", r"\bdirector\b",
     r"\bhead of\b", r"\bchief\b", r"\bc[tse]o\b",
-    r"\bmanager\b", r"\bteam.?lead\b",
+    r"\bmanager\b",
     # non-engineering functions
     r"\bsales\b", r"\bmarketing\b", r"\bgrowth\b",
     r"\bdesigner?\b", r"\bux\b", r"\bui\b", r"\bproduct design\b",
@@ -85,16 +89,14 @@ _TITLE_BLOCKLIST: list[str] = [
     r"\bphp developer\b", r"\bruby developer\b", r"\brails developer\b",
     r"\b\.net developer\b", r"\bjava developer\b",
     r"\bfrontend developer\b", r"\bfront.?end developer\b",
-    r"\bfull.?stack developer\b", r"\bfull.?stack engineer\b",
-    r"\bfullstack\b",
     # data / ML (not your domain)
     r"\bdata scientist\b", r"\bml engineer\b", r"\bai engineer\b",
     r"\bmachine learning engineer\b", r"\bdata analyst\b",
     r"\bdata engineer\b", r"\bmlops\b",
     # other
-    r"\bsecurity engineer\b", r"\bpenetration tester\b",
+    r"\bpenetration tester\b",
     r"\bdevops engineer\b", r"\bsre\b", r"\bsite reliability\b",
-    r"\bcloud engineer\b", r"\binfrastructure engineer\b",
+    r"\bcloud engineer\b",
 ]
 
 # Compiled once at module load
@@ -235,91 +237,25 @@ def _normalize_job(
     }
 
 
-# ---------------------------------------------------------------------------
-# Location filter — remote-only (workable from India)
-# ---------------------------------------------------------------------------
-# Rule (remote-only policy): the candidate is India-based and takes ONLY fully
-# remote roles workable from India. Keep remote-from-anywhere / remote-in-India
-# jobs and unknown-location niche-board jobs. Drop onsite/hybrid roles anywhere
-# (including India) and "remote but region-locked" roles (US-only, EU-only, ...).
-
-_REMOTE_TERMS = [
-    "remote", "work from home", "wfh", "anywhere", "fully remote",
-    "remote-first", "remote first",
-]
-
-# Strong signals that a role is genuinely fully remote (used to override an
-# incidental "onsite"/"hybrid" mention elsewhere in the description).
-_FULLY_REMOTE_TERMS = [
-    "fully remote", "100% remote", "remote-first", "remote first",
-    "work from anywhere", "remote (anywhere)", "remote, anywhere",
-]
-
-# Remote-but-restricted-to-a-region phrasing that excludes working from India.
-_RESTRICTED_REMOTE_RE = [re.compile(p, re.IGNORECASE) for p in [
-    r"\bus[- ]?only\b", r"\bu\.s\.?\s*only\b", r"\busa[- ]?only\b",
-    r"\bus[- ]based\b", r"\bu\.s\.[- ]based\b", r"\busa[- ]based\b",
-    r"\blocated in the (us|usa|united states)\b",
-    r"\bauthori[sz]ed to work in the (us|usa|united states)\b",
-    r"\bus work authori[sz]ation\b", r"\bus citizen(ship)?\b",
-    r"\bgreen card\b", r"\bw2 only\b", r"\bwithin the united states\b",
-    r"\b(eu|europe|uk|emea|north america|americas|latam|canada) only\b",
-    r"\bmust be (based|located) in(?!.{0,40}(india|apac|asia))",
-    r"\bremote[ ,(-]+\(?(usa?|u\.s\.?|united states|north america|canada|europe|uk|emea|latam)\)?(\b|$)",
-]]
-
-_ONSITE_TERMS = ["onsite", "on-site", "on site", "in office", "in-office", "hybrid"]
-
-
 def _passes_location(job: dict) -> tuple[bool, str]:
-    """
-    Remote-only policy: keep fully remote jobs workable from India and
-    unknown-location niche-board jobs. Drop region-locked remote, onsite,
-    and hybrid roles — India offices included.
-    """
-    loc = (job.get("location") or "").lower().strip()
-    title = (job.get("title") or "").lower()
-    desc = (job.get("description") or "")[:800].lower()
-    blob = f"{loc} {title} {desc}"
-
-    # 1. Region-locked "remote" (US-only etc.) — not workable from India.
-    for pattern in _RESTRICTED_REMOTE_RE:
-        m = pattern.search(blob)
-        if m:
-            return False, f"restricted_remote:{m.group(0)[:30]}"
-
-    # 2a. Onsite/hybrid stated in the location field itself is authoritative —
-    # scraper remote flags are often stale on hybrid postings.
-    if any(t in loc for t in _ONSITE_TERMS):
-        if not any(t in blob for t in _FULLY_REMOTE_TERMS):
-            return False, f"onsite_in_location:{loc[:30]}"
-
-    # 2b. Onsite/hybrid anywhere else (India included) unless clearly fully remote.
-    if any(t in blob for t in _ONSITE_TERMS):
-        fully_remote = job.get("is_remote") or any(t in blob for t in _FULLY_REMOTE_TERMS)
-        if not fully_remote:
-            return False, "onsite_or_hybrid"
-
-    # 3. Remote signal → keep.
-    if job.get("is_remote"):
-        return True, "remote_flag"
-    if any(t in blob for t in _REMOTE_TERMS):
-        return True, "remote_text"
-
-    # 4. Niche boards carry no location and are remote by nature.
-    if not loc:
-        return True, "location_unknown"
-
-    # 5. A named location with no remote signal is an office role.
-    return False, f"no_remote_signal:{loc[:40]}"
+    """Compatibility helper; the policy implementation lives in eligibility.py."""
+    decision = CandidateEligibilityPolicy().evaluate(job)
+    return decision.eligible, decision.reason
 
 
-def location_filter(jobs: list[dict]) -> list[dict]:
-    """Remote-only policy: keep remote + unknown-location jobs. Log drops per reason."""
+def location_filter(
+    jobs: list[dict],
+    policy: CandidateEligibilityPolicy | None = None,
+) -> list[dict]:
+    """Apply the candidate's eligibility policy and log rejected jobs."""
+    policy = policy or CandidateEligibilityPolicy()
     kept, dropped = [], []
     for job in jobs:
-        ok, reason = _passes_location(job)
-        (kept if ok else dropped).append(job if ok else (job["title"], job.get("location", ""), reason))
+        decision = policy.evaluate(job)
+        (kept if decision.eligible else dropped).append(
+            job if decision.eligible
+            else (job["title"], job.get("location", ""), decision.reason)
+        )
     logger.info("Location filter: %d kept, %d dropped (from %d)", len(kept), len(dropped), len(jobs))
     for title, loc, reason in dropped[:20]:
         logger.debug("  dropped (loc): %s [%s] — %s", title, loc, reason)
@@ -354,6 +290,7 @@ def scrape_jobspy(searches_path: str = "config/searches.yaml", return_errors: bo
             location = loc_cfg["location"]
             country_indeed = loc_cfg.get("country_indeed", "USA")
             sites = loc_cfg.get("sites", default_sites)
+            is_remote = loc_cfg.get("is_remote", True)
 
             logger.info("JobSpy: '%s' | %s | sites=%s", term, location, sites)
             try:
@@ -364,7 +301,7 @@ def scrape_jobspy(searches_path: str = "config/searches.yaml", return_errors: bo
                     site_name=sites,
                     search_term=term,
                     location=location,
-                    is_remote=True,
+                    is_remote=is_remote,
                     results_wanted=results_wanted,
                     hours_old=hours_old,
                     country_indeed=country_indeed,
@@ -459,6 +396,8 @@ def _parse_web3career_page(soup: BeautifulSoup, tag: str) -> list[dict]:
                 date_posted = dt.strftime("%Y-%m-%d")
             except Exception:
                 pass
+        if date_posted is None and len(cells) > 1:
+            date_posted = _relative_date(cells[1].get_text(" ", strip=True))
 
         jobs.append(
             _normalize_job(
@@ -613,12 +552,20 @@ def _relative_date(text: str):
     today = datetime.now(timezone.utc).date()
     if text == "today":
         return today
-    match = re.fullmatch(r"(\d+)([dw])", text)
+    match = re.fullmatch(r"(\d+)\s*(h|d|w|mo|m|y)", text)
     if not match:
         return None
     amount = int(match.group(1))
     unit = match.group(2)
-    days = amount if unit == "d" else amount * 7
+    days_by_unit = {
+        "h": 0,
+        "d": amount,
+        "w": amount * 7,
+        "m": amount * 30,
+        "mo": amount * 30,
+        "y": amount * 365,
+    }
+    days = days_by_unit[unit]
     return today - timedelta(days=days)
 
 
@@ -935,6 +882,103 @@ def scrape_hn_jobs(max_items: int = 50, return_errors: bool = False):
 
 
 # ---------------------------------------------------------------------------
+# Source 9: official company ATS boards (Greenhouse, Lever, Ashby)
+# ---------------------------------------------------------------------------
+
+def _board_entry(entry: dict | str) -> tuple[str, str]:
+    if isinstance(entry, str):
+        return entry, entry
+    return str(entry.get("slug", "")), str(entry.get("company", entry.get("slug", "")))
+
+
+def scrape_company_boards(
+    greenhouse_boards: list[dict | str] | None = None,
+    lever_orgs: list[dict | str] | None = None,
+    ashby_boards: list[dict | str] | None = None,
+    return_errors: bool = False,
+):
+    """Fetch public job JSON from verified company ATS boards."""
+    jobs: list[dict] = []
+    errors = 0
+
+    for entry in greenhouse_boards or []:
+        slug, company = _board_entry(entry)
+        try:
+            response = _SESSION.get(
+                f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs",
+                params={"content": "true"}, timeout=20,
+            )
+            response.raise_for_status()
+            for item in response.json().get("jobs", []):
+                description = BeautifulSoup(
+                    html.unescape(item.get("content", "")), "html.parser"
+                ).get_text(" ", strip=True)
+                location = (item.get("location") or {}).get("name", "")
+                jobs.append(_normalize_job(
+                    title=item.get("title", ""), company=company,
+                    url=item.get("absolute_url", ""), description=description,
+                    source="greenhouse", date_posted=item.get("updated_at"),
+                    location=location, is_remote="remote" in location.lower(),
+                ))
+        except Exception as error:
+            errors += 1
+            logger.error("Greenhouse board failed for %s: %s", slug, error)
+
+    for entry in lever_orgs or []:
+        slug, company = _board_entry(entry)
+        try:
+            response = _SESSION.get(
+                f"https://api.lever.co/v0/postings/{slug}",
+                params={"mode": "json"}, timeout=20,
+            )
+            response.raise_for_status()
+            for item in response.json():
+                categories = item.get("categories") or {}
+                location = categories.get("location", "")
+                created = item.get("createdAt")
+                date_posted = None
+                if isinstance(created, (int, float)):
+                    date_posted = datetime.fromtimestamp(
+                        created / 1000, tz=timezone.utc
+                    ).date()
+                description = item.get("descriptionPlain", "") or ""
+                jobs.append(_normalize_job(
+                    title=item.get("text", ""), company=company,
+                    url=item.get("hostedUrl", ""), description=description,
+                    source="lever", date_posted=date_posted, location=location,
+                    is_remote="remote" in f"{location} {description[:500]}".lower(),
+                ))
+        except Exception as error:
+            errors += 1
+            logger.error("Lever board failed for %s: %s", slug, error)
+
+    for entry in ashby_boards or []:
+        slug, company = _board_entry(entry)
+        try:
+            response = _SESSION.get(
+                f"https://api.ashbyhq.com/posting-api/job-board/{slug}", timeout=20
+            )
+            response.raise_for_status()
+            for item in response.json().get("jobs", []):
+                jobs.append(_normalize_job(
+                    title=item.get("title", ""), company=company,
+                    url=item.get("jobUrl") or item.get("applyUrl", ""),
+                    description=item.get("descriptionPlain", "") or "",
+                    source="ashby", date_posted=item.get("publishedAt"),
+                    location=item.get("location", ""),
+                    is_remote=item.get("isRemote", False),
+                ))
+        except Exception as error:
+            errors += 1
+            logger.error("Ashby board failed for %s: %s", slug, error)
+
+    logger.info("Company ATS boards: +%d jobs (%d errors)", len(jobs), errors)
+    if return_errors:
+        return jobs, errors
+    return jobs
+
+
+# ---------------------------------------------------------------------------
 # Deduplication & age filter
 # ---------------------------------------------------------------------------
 
@@ -944,29 +988,23 @@ def _deduplicate(jobs: list[dict]) -> list[dict]:
     The same job often appears with different URLs when scraped across
     multiple regions (e.g. LinkedIn India vs LinkedIn USA).
     """
-    import re as _re
-
-    def _key(job: dict) -> str:
-        title = _re.sub(r"[^a-z0-9]", "", job.get("title", "").lower())
-        company = _re.sub(r"[^a-z0-9]", "", job.get("company", "").lower())
-        return f"{title}::{company}"
-
     seen_urls: set[str] = set()
     seen_keys: set[str] = set()
     unique: list[dict] = []
 
     for job in jobs:
         url = job["url"]
-        key = _key(job)
+        key = job_fingerprint(job)
 
         if url and url in seen_urls:
             continue
-        if key in seen_keys:
+        if key and key in seen_keys:
             continue
 
         if url:
             seen_urls.add(url)
-        seen_keys.add(key)
+        if key:
+            seen_keys.add(key)
         unique.append(job)
 
     return unique
@@ -994,6 +1032,25 @@ def _filter_recent(jobs: list[dict], max_age_hours: int, unknown_date_policy: st
     return recent
 
 
+def _quarantine_if_missing_dates(
+    source: str,
+    jobs: list[dict],
+    minimum_dated_ratio: float = 0.5,
+) -> tuple[list[dict], bool]:
+    """Quarantine a normally dated source when its parser loses date data."""
+    if not jobs:
+        return jobs, True
+    dated = sum(1 for job in jobs if job.get("_date_known"))
+    ratio = dated / len(jobs)
+    if ratio < minimum_dated_ratio:
+        logger.error(
+            "%s health check failed: only %d/%d jobs dated (%.0f%%); quarantining source",
+            source, dated, len(jobs), ratio * 100,
+        )
+        return [], False
+    return jobs, True
+
+
 def _strip_internal(jobs: list[dict]) -> list[dict]:
     for job in jobs:
         job.pop("_date_known", None)
@@ -1006,7 +1063,7 @@ def _strip_internal(jobs: list[dict]) -> list[dict]:
 
 def discover_jobs(
     searches_path: str = "config/searches.yaml",
-    profile_skills: list[str] | None = None,
+    candidate_profile: dict | None = None,
     max_age_hours: int = 48,
     return_trace: bool = False,
 ) -> list[dict] | dict[str, list[dict]]:
@@ -1034,6 +1091,7 @@ def discover_jobs(
         "jobstash": {"fetched": 0, "kept_after_age": 0, "errors": 0},
         "a16z": {"fetched": 0, "kept_after_age": 0, "errors": 0},
         "yc-hn": {"fetched": 0, "kept_after_age": 0, "errors": 0},
+        "company-ats": {"fetched": 0, "kept_after_age": 0, "errors": 0},
     }
 
     # 1. python-jobspy (LinkedIn + Indeed, multi-region, age-filtered strictly)
@@ -1053,11 +1111,18 @@ def discover_jobs(
         max_pages=web3career_pages,
         return_errors=True,
     )
+    web3_fetched = len(scraped_web3)
+    scraped_web3, web3_healthy = _quarantine_if_missing_dates(
+        "web3career", scraped_web3
+    )
+    if not web3_healthy:
+        web3_errors += 1
     web3_jobs = _filter_recent(scraped_web3, niche_max_age, unknown_date_policy)
     source_summary["web3career"] = {
-        "fetched": len(scraped_web3),
+        "fetched": web3_fetched,
         "kept_after_age": len(web3_jobs),
         "errors": web3_errors,
+        "healthy": web3_healthy,
     }
     all_jobs.extend(web3_jobs)
     logger.info("web3.career: %d", len(web3_jobs))
@@ -1135,6 +1200,22 @@ def discover_jobs(
     }
     all_jobs.extend(hn_jobs)
     logger.info("YC (HN) after age filter: %d", len(hn_jobs))
+
+    # 9. Verified official company ATS JSON boards
+    scraped_ats, ats_errors = scrape_company_boards(
+        greenhouse_boards=config.get("greenhouse_boards", []),
+        lever_orgs=config.get("lever_orgs", []),
+        ashby_boards=config.get("ashby_boards", []),
+        return_errors=True,
+    )
+    ats_jobs = _filter_recent(scraped_ats, niche_max_age, unknown_date_policy)
+    source_summary["company-ats"] = {
+        "fetched": len(scraped_ats),
+        "kept_after_age": len(ats_jobs),
+        "errors": ats_errors,
+    }
+    all_jobs.extend(ats_jobs)
+    logger.info("Company ATS after age filter: %d", len(ats_jobs))
     logger.info("Stage 1 source summary: %s", source_summary)
 
     raw_jobs = list(all_jobs)
@@ -1144,7 +1225,8 @@ def discover_jobs(
     logger.info("After dedup: %d", len(deduped_jobs))
 
     # Location filter — remote-only policy (workable from India)
-    located_jobs = location_filter(deduped_jobs)
+    eligibility_policy = CandidateEligibilityPolicy.from_profile(candidate_profile)
+    located_jobs = location_filter(deduped_jobs, eligibility_policy)
 
     # Relevance prefilter (A+B)
     filtered_jobs = prefilter_jobs(located_jobs)

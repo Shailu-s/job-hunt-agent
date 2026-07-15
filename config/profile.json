@@ -1,6 +1,7 @@
 {
   "name": "Shailendra Singh",
   "current_title": "Senior Backend & Blockchain Engineer",
+  "current_company": "Qiro Finance",
   "location": "Bangalore, India (Remote)",
   "skills": [
     "Golang", "Solidity", "TypeScript", "Python", "Rust",
@@ -8,12 +9,13 @@
     "Smart Contracts", "Foundry", "Hardhat", "OpenZeppelin",
     "DeFi", "MEV", "P2P networking", "libp2p", "devp2p",
     "gRPC", "REST APIs", "PostgreSQL", "Docker", "Kubernetes",
-    "AWS", "Prometheus", "Grafana", "CI/CD",
+    "AWS", "GCP", "Prometheus", "Grafana", "CI/CD",
     "Indexers", "Cross-chain", "LayerZero", "Gnosis Safe",
-    "Ethers.js", "Slither", "Yul", "Echidna"
+    "Hyperlane", "deBridge", "Viem", "Ethers.js", "Slither", "Yul", "Echidna",
+    "RAG pipelines", "Vector search", "LLM integrations", "AI agents"
   ],
   "experience_years": 6,
-  "summary": "Senior Backend & Blockchain Engineer with 6+ years in software engineering and 5+ years in blockchain and backend. Specialise in high-performance Go backends and production-grade smart contracts. Build the full stack: L2/RaaS platforms, EVM indexers, relayers, P2P systems in Go, and DeFi protocols, on-chain security, cross-chain integrations in Solidity. Architected rollup lifecycles, built reorg-safe indexers and real-time matching engines (500+ trades/sec), and deployed contracts for perpetual DEXs, reputation systems, and RaaS verification. Upstream contributor to Geth and Foundry.",
+  "summary": "Senior Backend & Blockchain Engineer with 6+ years building production blockchain infrastructure and backend systems. Deep expertise in Go, Solidity, EVM systems, DeFi protocol design, high-performance data pipelines, and L2 rollup tooling. Currently designing ERC-4626-style yield-vault accounting and strategy integrations at Qiro Finance. Previously built Tokamak Rollup Hub SDK/CLI, MEV-Plus infrastructure, reorg-safe indexers, and a 500+ trades/second matching engine. Also shipped RAG-powered developer tooling used by active L2 operators. Upstream contributor to go-ethereum.",
   "preferred_roles": [
     "Senior Backend Engineer",
     "Senior Blockchain Developer",
@@ -26,13 +28,23 @@
   ],
   "min_salary": null,
   "exclude_companies": [],
-  "exclude_keywords": ["junior", "intern", "10+ years", "principal", "staff"],
+  "exclude_keywords": ["junior", "intern", "10+ years"],
+  "job_preferences": {
+    "home_country": "India",
+    "home_city": "Bangalore",
+    "allow_worldwide_remote": true,
+    "allow_india_remote": true,
+    "allow_india_hybrid": true,
+    "allow_india_onsite": false,
+    "keep_unknown_remote_board_locations": true
+  },
 
   "resume_bullets": {
     "contact": {
-      "location": "Bangalore, India (5:30 UTC) — Remote",
-      "github": "github.com/shailendrasingh",
-      "linkedin": "linkedin.com/in/shailendrasingh"
+      "location": "Bangalore, India (UTC+5:30)",
+      "email": "srajawat024@gmail.com",
+      "github": "github.com/Shailu-s",
+      "linkedin": "linkedin.com/in/shailendrasinghw3/"
     },
     "education": [
       "Blockchain Engineering Fellow, RareSkills (2023) — Yul, gas optimisation, smart contract security, advanced patterns",
@@ -45,21 +57,32 @@
     "experience": [
       {
         "title": "Senior Blockchain Developer",
-        "company": "Tokamak Network",
-        "period": "July 2024 – Present",
+        "company": "Qiro Finance",
+        "period": "April 2026 – Present",
         "bullets": [
-          "Led team of 3 as lead developer/architect for Tokamak Rollup Hub (TRH): modular RaaS with one-click L2 deployment",
-          "Built TRH-SDK in Golang — CLI/SDK for full L2 rollup lifecycle (deploy, TON staking registration, monitoring)",
+          "Architected and validated ERC-4626-style yield-vault accounting across deposits, redemptions, asynchronous withdrawals, fee accrual, high-watermark performance fees, and strategy-manager capital allocation",
+          "Designed and tested position-manager integrations for subaccount, fund, RLOC, and credit strategies, including NAV reporting, realized P/L, loss handling, capacity limits, and on-chain reconciliation",
+          "Led Arbitrum Sepolia testnet deployment and debugging using Foundry, Cast, event-log analysis, and subgraph indexing to identify accounting edge cases and harden protocol behavior"
+        ]
+      },
+      {
+        "title": "Senior Blockchain Developer",
+        "company": "Tokamak Network",
+        "period": "July 2024 – March 2026",
+        "bullets": [
+          "Led a team of 4 across SDK, backend, and platform engineering for Tokamak Rollup Hub",
+          "Architected and built the TRH SDK and CLI in Go, enabling 8–10 institutional clients to deploy and manage full L2 rollups",
           "Designed and deployed L2 chain verification contract (Gnosis Safe multisig) for decentralised rollup configuration and bytecode integrity",
-          "Built on-chain vouching and reputation logic for Project Sybil with batch transaction flows (35% gas reduction for identity updates)",
+          "Built an LLM-powered developer assistant using RAG pipelines, adopted by approximately 90% of active L2 operators for deployment support and troubleshooting",
+          "Built a TypeScript backend for authentication, data management, and blockchain interactions",
           "Implemented Prometheus/Grafana monitoring with custom indexers for L2 state root proposals and sequencer health",
-          "Built Backup Manager for TRH (state/DB backups and restore); TRH-Platform backend and dashboard"
+          "Built Backup Manager for state and database backup and restore"
         ]
       },
       {
         "title": "Core Blockchain Developer",
         "company": "Blockswap Labs",
-        "period": "Dec 2022 – July 2024",
+        "period": "January 2023 – July 2024",
         "bullets": [
           "Developed MEV-Plus in Go to improve validator competitiveness; P2P gossip optimisations achieved 20% throughput improvement",
           "Architected SQL-powered data pipeline and indexing for Ethereum validator performance; real-time insights via gRPC API",
@@ -69,7 +92,7 @@
       },
       {
         "title": "Blockchain Developer",
-        "company": "Zerolend",
+        "company": "Syvora",
         "period": "Dec 2020 – Dec 2022",
         "bullets": [
           "Built production-grade EVM indexer in Go (reorg-safe, Planner/Fetcher/Arbiter pipeline) — 3x faster than subgraph-style indexing",
@@ -81,10 +104,10 @@
       }
     ],
     "projects": [
+      "AI Shared Memory: persistent MCP-server memory layer for AI agents with AES-256-GCM encryption, vector-search recall, and optional Arweave synchronization",
       "Production-Grade EVM Indexer (Go): config-driven, reorg-safe, Planner/Fetcher/Arbiter pipeline, pluggable Postgres sink, multi-chain",
-      "Cross-Chain L3 Launchpad: Uniswap v3 fork with L3 accounting and cross-chain liquidity (Debridge, 1inch)",
-      "Project Sybil: on-chain reputation engine, vouching logic, ERC-721 soulbound tokens, Gnosis Safe batch flows",
-      "RWA Tokenization: ERC-7518-style contracts and cross-chain L3 launchpad"
+      "Cross-Chain Intent Protocol: Solidity intent execution with solver auctions and vaults spanning Arbitrum and Solana through LayerZero, Hyperlane, and deBridge",
+      "Project Sybil: on-chain reputation engine, vouching logic, ERC-721 soulbound tokens, and Gnosis Safe batch flows"
     ]
   }
 }
