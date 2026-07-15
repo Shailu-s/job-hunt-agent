@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from dotenv import load_dotenv
 
 from stages.discover import discover_jobs
+from stages.discovery_run import DiscoveryRun
 from stages.liveness import check_alive
 from stages.score import score_jobs
 from stages.identity import job_fingerprint
@@ -44,6 +45,10 @@ def load_profile(path: str = "config/profile.json") -> dict:
 
 def _today_tag() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _run_tag(start: datetime) -> str:
+    return start.strftime("%Y%m%dT%H%M%SZ")
 
 
 def _write_json_artifact(path: str, payload: list[dict]):
@@ -83,6 +88,16 @@ def _persist_stage_artifacts(logger: logging.Logger, stage_name: str, jobs: list
     _write_text_artifact(txt_path, jobs)
     logger.info("Artifact saved: %s", json_path)
     logger.info("Artifact saved: %s", txt_path)
+
+
+def _persist_run_metrics(
+    logger: logging.Logger,
+    metrics: dict,
+    start: datetime,
+):
+    path = os.path.join("generated", f"run_metrics_{_run_tag(start)}.json")
+    _write_json_artifact(path, metrics)
+    logger.info("Run metrics saved: %s", path)
 
 
 def _cleanup_old_artifacts(logger: logging.Logger, max_age_days: int = 14):
@@ -203,24 +218,39 @@ def run(
     logger.info("\n--- Stage 1: DISCOVER ---")
     if offline_test_data:
         jobs = load_offline_test_jobs()
-        discovery_trace = {
-            "raw": list(jobs),
-            "deduped": list(jobs),
-            "filtered": list(jobs),
-        }
+        discovery_run = DiscoveryRun(
+            raw=list(jobs),
+            deduped=list(jobs),
+            eligible=list(jobs),
+            filtered=list(jobs),
+            source_summary={
+                "offline": {
+                    "fetched": len(jobs),
+                    "kept_after_age": len(jobs),
+                    "errors": 0,
+                    "healthy": True,
+                    "duration_seconds": 0,
+                }
+            },
+        )
         logger.info("[OFFLINE TEST] Loaded %d local sample jobs", len(jobs))
     else:
-        discovery_trace = discover_jobs(
+        discovery_run = discover_jobs(
             searches_path="config/searches.yaml",
             candidate_profile=profile,
-            return_trace=True,
         )
-        jobs = discovery_trace["filtered"]
+        jobs = discovery_run.filtered
+    metrics = discovery_run.metrics()
+    metrics["started_at"] = start.isoformat()
     logger.info("Discovered %d relevant jobs", len(jobs))
-    _persist_stage_artifacts(logger, "discovered_jobs_raw", discovery_trace["raw"])
-    _persist_stage_artifacts(logger, "discovered_jobs_deduped", discovery_trace["deduped"])
-    _persist_stage_artifacts(logger, "discovered_jobs_filtered", discovery_trace["filtered"])
+    _persist_stage_artifacts(logger, "discovered_jobs_raw", discovery_run.raw)
+    _persist_stage_artifacts(logger, "discovered_jobs_deduped", discovery_run.deduped)
+    _persist_stage_artifacts(logger, "discovered_jobs_filtered", discovery_run.filtered)
     if not jobs:
+        metrics["funnel"]["new_after_sheet_dedup"] = 0
+        metrics["funnel"]["scored"] = 0
+        metrics["funnel"]["pushed"] = 0
+        _persist_run_metrics(logger, metrics, start)
         logger.warning("No jobs found. Exiting.")
         return
 
@@ -238,8 +268,13 @@ def run(
         ]
         logger.info("Sheet dedup: skipped %d already in sheet", before - len(jobs))
         if not jobs:
+            metrics["funnel"]["new_after_sheet_dedup"] = 0
+            metrics["funnel"]["scored"] = 0
+            metrics["funnel"]["pushed"] = 0
+            _persist_run_metrics(logger, metrics, start)
             logger.warning("No new jobs after sheet dedup. Exiting.")
             return
+    metrics["funnel"]["new_after_sheet_dedup"] = len(jobs)
 
     # ------------------------------------------------------------------
     # Stage 2: Score ALL jobs + cover letters for P1/P2
@@ -247,6 +282,14 @@ def run(
     logger.info("\n--- Stage 2: SCORE + COVER LETTERS ---")
     scored = score_jobs(jobs, profile, api_key=api_key, use_llm=not no_llm)
     _persist_stage_artifacts(logger, "scored_jobs", scored)
+    metrics["funnel"]["scored"] = len(scored)
+    metrics["scoring"] = {
+        "fallback": sum(1 for job in scored if job.get("scoring_status") == "fallback"),
+        "apply_now": sum(1 for job in scored if job.get("lane") == "Apply now"),
+        "review": sum(1 for job in scored if job.get("lane") == "Review"),
+        "skip": sum(1 for job in scored if job.get("priority") == "skip"),
+    }
+    _persist_run_metrics(logger, metrics, start)
     _assert_scoring_health(scored, logger)
 
     priority_order = {"P1": 0, "P2": 1, "P3": 2, "skip": 3}
@@ -270,6 +313,7 @@ def run(
     # ------------------------------------------------------------------
     logger.info("\n--- Stage 3: PUSH TO SHEETS ---")
     if dry_run:
+        added = 0
         logger.info("[DRY RUN] Would push %d jobs to Sheets", len(scored))
         for j in scored[:5]:
             stars = "★" * j.get("ai_score", 0) + "☆" * (5 - j.get("ai_score", 0))
@@ -277,10 +321,17 @@ def run(
         if len(scored) > 5:
             logger.info("  ... and %d more", len(scored) - 5)
     elif not sheet_id or sheet_id == "your_google_sheet_id_here":
+        added = 0
         logger.warning("GOOGLE_SHEET_ID not configured — skipping Sheets push")
     else:
         added = push_to_sheets(scored, sheet_id=sheet_id)
         logger.info("Pushed %d new rows to Google Sheets", added)
+    metrics["funnel"]["pushable_after_liveness"] = sum(
+        1 for job in scored if job.get("priority") in {"P1", "P2", "P3"}
+    )
+    metrics["funnel"]["pushed"] = added
+    metrics["finished_at"] = datetime.now(timezone.utc).isoformat()
+    _persist_run_metrics(logger, metrics, start)
 
     # ------------------------------------------------------------------
     # Summary

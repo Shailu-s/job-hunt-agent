@@ -34,6 +34,7 @@ from stages.discovery_runner import (
     quarantine_if_missing_dates as _quarantine_if_missing_dates,
     run_sources,
 )
+from stages.discovery_run import DiscoveryRun
 from stages.identity import job_fingerprint
 
 logger = logging.getLogger(__name__)
@@ -1030,8 +1031,7 @@ def discover_jobs(
     searches_path: str = "config/searches.yaml",
     candidate_profile: dict | None = None,
     max_age_hours: int = 48,
-    return_trace: bool = False,
-) -> list[dict] | dict[str, list[dict]]:
+) -> DiscoveryRun:
     """
     Run all discovery sources → deduplicate → age-filter → relevance prefilter.
     Returns a clean, relevant list of job dicts ready for AI scoring.
@@ -1128,10 +1128,10 @@ def discover_jobs(
     filtered_jobs = _strip_internal(filtered_jobs)
 
     logger.info("Stage 1 complete: %d relevant jobs", len(filtered_jobs))
-    if return_trace:
-        return {
-            "raw": raw_jobs,
-            "deduped": deduped_jobs,
-            "filtered": filtered_jobs,
-        }
-    return filtered_jobs
+    return DiscoveryRun(
+        raw=raw_jobs,
+        deduped=deduped_jobs,
+        eligible=located_jobs,
+        filtered=filtered_jobs,
+        source_summary=source_run.summary,
+    )
