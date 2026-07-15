@@ -5,10 +5,10 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class DiscoveryRun:
-    raw: list[dict]
-    deduped: list[dict]
-    eligible: list[dict]
-    filtered: list[dict]
+    raw: tuple[dict, ...]
+    deduped: tuple[dict, ...]
+    eligible: tuple[dict, ...]
+    filtered: tuple[dict, ...]
     source_summary: dict[str, dict]
 
     def metrics(self) -> dict:

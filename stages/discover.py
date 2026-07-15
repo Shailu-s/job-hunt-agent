@@ -12,12 +12,10 @@ After collecting, runs a two-pass relevance filter before returning:
 """
 
 import logging
-import math
 import re
 import time
 import html
 from datetime import datetime, timedelta, timezone
-from typing import Any
 
 import feedparser
 import requests
@@ -36,6 +34,7 @@ from stages.discovery_runner import (
 )
 from stages.discovery_run import DiscoveryRun
 from stages.identity import job_fingerprint
+from stages.job import normalize_job as _normalize_job, snapshot_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -191,57 +190,6 @@ def prefilter_jobs(jobs: list[dict]) -> list[dict]:
             logger.debug("  [%s] %s — %s", source, title, reason)
 
     return kept
-
-
-# ---------------------------------------------------------------------------
-# Canonical job dict
-# ---------------------------------------------------------------------------
-
-def _normalize_job(
-    title: str,
-    company: str,
-    url: str,
-    description: str,
-    source: str,
-    date_posted: Any,
-    location: str = "",
-    is_remote: Any = None,
-) -> dict:
-    """Return a standardised job dict."""
-    def _clean(value: Any, default: str = "") -> str:
-        if value is None:
-            return default
-        if isinstance(value, float) and math.isnan(value):
-            return default
-        text = str(value).strip()
-        if text.lower() == "nan":
-            return default
-        return text
-
-    if isinstance(date_posted, str):
-        try:
-            date_posted = datetime.fromisoformat(
-                date_posted.replace("Z", "+00:00")
-            ).date()
-        except (ValueError, TypeError):
-            date_posted = None
-    elif hasattr(date_posted, "date"):
-        date_posted = date_posted.date()
-
-    return {
-        "title": _clean(title),
-        "company": _clean(company, "Unknown"),
-        "url": _clean(url),
-        "description": _clean(description)[:4000],
-        "source": source,
-        "location": _clean(location),
-        "is_remote": bool(is_remote) if is_remote is not None else False,
-        "date_posted": (
-            str(date_posted) if date_posted
-            else str(datetime.now(timezone.utc).date())
-        ),
-        "_date_known": date_posted is not None,
-    }
 
 
 def _passes_location(job: dict) -> tuple[bool, str]:
@@ -1017,12 +965,6 @@ def _deduplicate(jobs: list[dict]) -> list[dict]:
     return unique
 
 
-def _strip_internal(jobs: list[dict]) -> list[dict]:
-    for job in jobs:
-        job.pop("_date_known", None)
-    return jobs
-
-
 # ---------------------------------------------------------------------------
 # Public interface
 # ---------------------------------------------------------------------------
@@ -1109,29 +1051,28 @@ def discover_jobs(
     source_run = run_sources(adapters, unknown_date_policy)
     all_jobs = source_run.jobs
 
-    raw_jobs = list(all_jobs)
+    raw_jobs = snapshot_jobs(all_jobs, strip_internal=True)
 
     # Deduplicate across all sources
-    deduped_jobs = _deduplicate(all_jobs)
-    logger.info("After dedup: %d", len(deduped_jobs))
+    deduped_working = _deduplicate(list(snapshot_jobs(all_jobs)))
+    deduped_jobs = snapshot_jobs(deduped_working, strip_internal=True)
+    logger.info("After dedup: %d", len(deduped_working))
 
     # Location filter — remote-only policy (workable from India)
     eligibility_policy = CandidateEligibilityPolicy.from_profile(candidate_profile)
-    located_jobs = location_filter(deduped_jobs, eligibility_policy)
+    located_working = location_filter(deduped_working, eligibility_policy)
+    eligible_jobs = snapshot_jobs(located_working, strip_internal=True)
 
     # Relevance prefilter (A+B)
-    filtered_jobs = prefilter_jobs(located_jobs)
-    filtered_jobs = enrich_web3career_descriptions(filtered_jobs)
-
-    raw_jobs = _strip_internal(raw_jobs)
-    deduped_jobs = _strip_internal(deduped_jobs)
-    filtered_jobs = _strip_internal(filtered_jobs)
+    filtered_working = prefilter_jobs(list(snapshot_jobs(located_working)))
+    filtered_working = enrich_web3career_descriptions(filtered_working)
+    filtered_jobs = snapshot_jobs(filtered_working, strip_internal=True)
 
     logger.info("Stage 1 complete: %d relevant jobs", len(filtered_jobs))
     return DiscoveryRun(
         raw=raw_jobs,
         deduped=deduped_jobs,
-        eligible=located_jobs,
+        eligible=eligible_jobs,
         filtered=filtered_jobs,
         source_summary=source_run.summary,
     )

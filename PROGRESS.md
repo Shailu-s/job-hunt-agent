@@ -36,8 +36,8 @@ within India, and hybrid roles within India.
 | P2.2 | Add direct Greenhouse/Lever/Ashby company-board adapters | Complete | stable ATS jobs include real dates, locations, and apply URLs |
 | P2.3 | Refactor discovery into source adapters plus one runner | Complete | shared freshness/health/metrics behavior has one interface |
 | P2.4 | Add structured `DiscoveryRun` funnel reporting | Complete | fetched → fresh → eligible → relevant → new → scored → pushed is recorded |
-| P3.1 | Deepen canonical Job model and identity | In progress | date provenance and snapshots do not rely on shared mutable dictionaries |
-| P3.2 | Improve Sheet application workflow | Pending | eligibility, confidence, resume variant, applied/follow-up fields supported |
+| P3.1 | Deepen canonical Job model and identity | Complete | date provenance and snapshots do not rely on shared mutable dictionaries |
+| P3.2 | Improve Sheet application workflow | In progress | eligibility, confidence, resume variant, applied/follow-up fields supported |
 | P3.3 | Create backend and blockchain resume variants | Pending | each scored job selects the relevant evidence/resume variant |
 
 ## Decisions
@@ -233,3 +233,20 @@ within India, and hybrid roles within India.
 - Verification: 34 tests passed; Python compilation and diff checks passed.
 - Next: P3.1, remove shared dictionary mutation from discovery snapshots and
   make normalized job/date provenance explicit.
+
+### Checkpoint commit
+
+- `83db23b` — Record structured job funnel metrics.
+
+### 2026-07-15 — P3.1 complete
+
+- Added frozen `JobPosting` normalization with explicit `source` versus
+  `unknown` date provenance.
+- Unknown dates are now blank instead of being falsely written as today's date.
+- Discovery stages use deep independent tuple snapshots; enrichment and scoring
+  receive copies and cannot rewrite earlier artifacts.
+- Source adapters retain the existing dictionary interface while normalization
+  invariants live in one model.
+- Verification: 36 tests passed; Python compilation and diff checks passed.
+- Next: P3.2, extend the Sheet tracking workflow while preserving current rows
+  and manually edited statuses.

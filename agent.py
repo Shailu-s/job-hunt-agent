@@ -219,10 +219,10 @@ def run(
     if offline_test_data:
         jobs = load_offline_test_jobs()
         discovery_run = DiscoveryRun(
-            raw=list(jobs),
-            deduped=list(jobs),
-            eligible=list(jobs),
-            filtered=list(jobs),
+            raw=tuple(dict(job) for job in jobs),
+            deduped=tuple(dict(job) for job in jobs),
+            eligible=tuple(dict(job) for job in jobs),
+            filtered=tuple(dict(job) for job in jobs),
             source_summary={
                 "offline": {
                     "fetched": len(jobs),
@@ -239,7 +239,7 @@ def run(
             searches_path="config/searches.yaml",
             candidate_profile=profile,
         )
-        jobs = discovery_run.filtered
+    jobs = [dict(job) for job in discovery_run.filtered]
     metrics = discovery_run.metrics()
     metrics["started_at"] = start.isoformat()
     logger.info("Discovered %d relevant jobs", len(jobs))

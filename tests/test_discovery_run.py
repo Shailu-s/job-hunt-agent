@@ -6,10 +6,10 @@ from stages.discovery_run import DiscoveryRun
 class DiscoveryRunTests(unittest.TestCase):
     def test_metrics_preserve_sources_and_funnel(self):
         run = DiscoveryRun(
-            raw=[{}, {}, {}],
-            deduped=[{}, {}],
-            eligible=[{}],
-            filtered=[{}],
+            raw=({}, {}, {}),
+            deduped=({}, {}),
+            eligible=({},),
+            filtered=({},),
             source_summary={"fixture": {"fetched": 4, "healthy": True}},
         )
 
