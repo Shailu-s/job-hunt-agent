@@ -31,7 +31,7 @@ Score job fit. Candidate: Senior Backend+Blockchain Engineer, 6yrs, expert Golan
 Skills: {skills}
 
 Job: {title} at {company}
-Location: {location} (remote flag: {is_remote})
+Location: {location_line}
 Description: {description}
 
 Rules: 5=perfect(core skills match exactly) 4=strong(minor gap) 3=partial 2=weak 1=irrelevant
@@ -42,6 +42,7 @@ Give 3 if partial (e.g. Python-only with some blockchain).
 Penalise: wrong stack(PHP/Java/Ruby/.NET/mobile/frontend/ML), management, sales, non-engineering.
 Candidate is in India and wants fully-remote roles only (workable from India). Score 1 if job is onsite or hybrid anywhere (including India), or requires US/EU/UAE work authorization, citizenship, or residency ("US only", "must be located in the US", etc). Remote-from-anywhere and remote-in-India jobs are fine.
 If Location names a specific US/EU/UAE/non-India city, assume the remote role is restricted to that country (score 1) UNLESS the description clearly says remote-from-anywhere/worldwide/India-eligible.
+If Location is not stated, the job came from a remote-jobs board: treat it as remote and score on skills fit; do NOT score 1 just because location is unknown.
 
 Return ONLY this JSON: {{"score":<1-5>,"reason":"<max 15 words>"}}"""
 
@@ -63,6 +64,17 @@ def _slim(profile: dict) -> dict:
     }
 
 
+def _location_line(job: dict) -> str:
+    """Location context for the score prompt. Absence of a location must not
+    read as non-remote: niche boards list remote jobs without a location."""
+    loc = (job.get("location") or "").strip()
+    if job.get("is_remote"):
+        return f"{loc} (listed as remote)" if loc else "not stated (listed as remote)"
+    if loc:
+        return loc
+    return "not stated"
+
+
 def _to_priority(score: int) -> str:
     return {5: "P1", 4: "P2", 3: "P3"}.get(score, "skip")
 
@@ -76,7 +88,7 @@ def _heuristic_score(job: dict, profile: dict) -> tuple[int, str]:
     text = f"{title} {desc}"
 
     non_fit_patterns = [
-        r"\bjunior\b", r"\bintern\b", r"\bprincipal\b", r"\bstaff\b",
+        r"\bjunior\b", r"\bintern\b", r"\bprincipal\b",
         r"\bmanager\b", r"\bdirector\b", r"\bvp\b", r"\bhead of\b",
         r"\bsales\b", r"\bmarketing\b", r"\bdesigner\b", r"\bml engineer\b",
         r"\bdata scientist\b", r"\bjava developer\b", r"\bphp developer\b",
@@ -215,8 +227,7 @@ def score_jobs(
                     preferred_roles=slim["preferred_roles"],
                     title=job["title"],
                     company=job["company"],
-                    location=job.get("location") or "unknown",
-                    is_remote=job.get("is_remote", False),
+                    location_line=_location_line(job),
                     description=job.get("description", "")[:DESC_CHARS],
                 )
                 text = _chat(client, prompt, MAX_TOKENS, json_mode=True)

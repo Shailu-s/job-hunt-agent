@@ -425,33 +425,40 @@ def _parse_web3career_page(soup: BeautifulSoup, tag: str) -> list[dict]:
         cells = row.find_all("td")
         if len(cells) < 2:
             continue
-        # First cell contains the job title link
+        # 2026-07 layout: cell[0] holds title (h2), company (h3), and location;
+        # cell[1] the <time> posted date; cell[2] salary; cell[3] tags.
         title_cell = cells[0]
         link_tag = title_cell.find("a", href=True)
         if not link_tag:
             continue
-        title = link_tag.get_text(strip=True)
+        h2 = title_cell.find("h2")
+        title = (h2 or link_tag).get_text(strip=True)
         rel_url = link_tag.get("href", "")
         url = f"{WEB3_CAREER_BASE}{rel_url}" if rel_url.startswith("/") else rel_url
 
-        company   = cells[1].get_text(strip=True) if len(cells) > 1 else "Unknown"
-        location  = cells[3].get_text(strip=True) if len(cells) > 3 else ""
-        tags_text = cells[5].get_text(strip=True) if len(cells) > 5 else ""
+        h3 = title_cell.find("h3")
+        company = h3.get_text(strip=True) if h3 else "Unknown"
+        loc_span = title_cell.select_one(".job-location-mobile")
+        location = (
+            loc_span.get_text(" ", strip=True).replace("📍", "").strip()
+            if loc_span else ""
+        )
+        salary    = cells[2].get_text(strip=True) if len(cells) > 2 else ""
+        tags_text = cells[3].get_text(" ", strip=True) if len(cells) > 3 else ""
 
-        description = f"Tags: {tags_text}. Location: {location}."
+        description = f"Tags: {tags_text}. Location: {location}. Salary: {salary}."
 
-        # Parse exact date from <time datetime="2026-03-09 05:03:09+07:00"> in cell[2]
+        # Posted date from <time datetime="..."> anywhere in the row
         date_posted = None
-        if len(cells) > 2:
-            time_tag = cells[2].find("time")
-            if time_tag and time_tag.get("datetime"):
-                try:
-                    dt_str = time_tag["datetime"].strip()
-                    from datetime import datetime as _dt
-                    dt = _dt.fromisoformat(dt_str)
-                    date_posted = dt.strftime("%Y-%m-%d")
-                except Exception:
-                    pass
+        time_tag = row.find("time")
+        if time_tag and time_tag.get("datetime"):
+            try:
+                dt_str = time_tag["datetime"].strip()
+                from datetime import datetime as _dt
+                dt = _dt.fromisoformat(dt_str)
+                date_posted = dt.strftime("%Y-%m-%d")
+            except Exception:
+                pass
 
         jobs.append(
             _normalize_job(
@@ -461,6 +468,8 @@ def _parse_web3career_page(soup: BeautifulSoup, tag: str) -> list[dict]:
                 description=description,
                 source="web3career",
                 date_posted=date_posted,
+                location=location,
+                is_remote=True,  # only remote+ tag pages are scraped
             )
         )
     return jobs
