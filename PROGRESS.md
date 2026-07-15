@@ -34,8 +34,8 @@ within India, and hybrid roles within India.
 | P1.4 | Add canonical cross-source deduplication | Complete | same company/title job is merged despite different source URLs |
 | P2.1 | Add BNB Chain ecosystem source | Skipped | Owner requested that the Getro API task be ignored |
 | P2.2 | Add direct Greenhouse/Lever/Ashby company-board adapters | Complete | stable ATS jobs include real dates, locations, and apply URLs |
-| P2.3 | Refactor discovery into source adapters plus one runner | Pending | shared freshness/health/metrics behavior has one interface |
-| P2.4 | Add structured `DiscoveryRun` funnel reporting | Pending | fetched → fresh → eligible → relevant → new → scored → pushed is recorded |
+| P2.3 | Refactor discovery into source adapters plus one runner | Complete | shared freshness/health/metrics behavior has one interface |
+| P2.4 | Add structured `DiscoveryRun` funnel reporting | In progress | fetched → fresh → eligible → relevant → new → scored → pushed is recorded |
 | P3.1 | Deepen canonical Job model and identity | Pending | date provenance and snapshots do not rely on shared mutable dictionaries |
 | P3.2 | Improve Sheet application workflow | Pending | eligibility, confidence, resume variant, applied/follow-up fields supported |
 | P3.3 | Create backend and blockchain resume variants | Pending | each scored job selects the relevant evidence/resume variant |
@@ -201,3 +201,19 @@ within India, and hybrid roles within India.
 
 - Owner requested that the BNB/Getro API task be ignored. No further work will
   be spent on API access or board scraping; direct company ATS sources remain.
+
+### Checkpoint commit
+
+- `26d6d09` — Improve job eligibility, scoring, and source coverage.
+
+### 2026-07-15 — P2.3 complete
+
+- Added `SourceAdapter` and one `run_sources` interface for all eight active
+  source families.
+- The runner owns freshness, unknown-date policy, required-date health checks,
+  unhandled adapter failures, durations, and uniform source summaries.
+- Removed repeated fetch/filter/summary orchestration from `discover_jobs`.
+- Added runner behavior and failure-containment tests.
+- Verification: 33 tests passed; Python compilation and diff checks passed.
+- Next: P2.4, preserve the source summary and every funnel count in a structured
+  `DiscoveryRun` result rather than log-only strings.

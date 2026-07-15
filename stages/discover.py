@@ -28,6 +28,12 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from stages.eligibility import CandidateEligibilityPolicy
+from stages.discovery_runner import (
+    SourceAdapter,
+    filter_recent as _filter_recent,
+    quarantine_if_missing_dates as _quarantine_if_missing_dates,
+    run_sources,
+)
 from stages.identity import job_fingerprint
 
 logger = logging.getLogger(__name__)
@@ -1010,47 +1016,6 @@ def _deduplicate(jobs: list[dict]) -> list[dict]:
     return unique
 
 
-def _filter_recent(jobs: list[dict], max_age_hours: int, unknown_date_policy: str = "keep") -> list[dict]:
-    """
-    Keep jobs posted within max_age_hours.
-    Jobs with unknown dates follow unknown_date_policy: keep | drop.
-    """
-    cutoff = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).date()
-    recent = []
-    for job in jobs:
-        if not job.get("_date_known", True):
-            if unknown_date_policy == "keep":
-                recent.append(job)
-            continue
-        try:
-            posted = datetime.strptime(job["date_posted"], "%Y-%m-%d").date()
-            if posted >= cutoff:
-                recent.append(job)
-        except (ValueError, TypeError):
-            if unknown_date_policy == "keep":
-                recent.append(job)
-    return recent
-
-
-def _quarantine_if_missing_dates(
-    source: str,
-    jobs: list[dict],
-    minimum_dated_ratio: float = 0.5,
-) -> tuple[list[dict], bool]:
-    """Quarantine a normally dated source when its parser loses date data."""
-    if not jobs:
-        return jobs, True
-    dated = sum(1 for job in jobs if job.get("_date_known"))
-    ratio = dated / len(jobs)
-    if ratio < minimum_dated_ratio:
-        logger.error(
-            "%s health check failed: only %d/%d jobs dated (%.0f%%); quarantining source",
-            source, dated, len(jobs), ratio * 100,
-        )
-        return [], False
-    return jobs, True
-
-
 def _strip_internal(jobs: list[dict]) -> list[dict]:
     for job in jobs:
         job.pop("_date_known", None)
@@ -1081,142 +1046,68 @@ def discover_jobs(
     web3career_pages = config.get("web3career_pages", 3)
     cryptocurrencyjobs_paths = config.get("cryptocurrencyjobs_paths", CRYPTOCURRENCYJOBS_PATHS)
 
-    all_jobs: list[dict] = []
-    source_summary = {
-        "jobspy": {"fetched": 0, "kept_after_age": 0, "errors": 0},
-        "web3career": {"fetched": 0, "kept_after_age": 0, "errors": 0},
-        "remoteok": {"fetched": 0, "kept_after_age": 0, "errors": 0},
-        "cryptocurrencyjobs": {"fetched": 0, "kept_after_age": 0, "errors": 0},
-        "cryptojobslist": {"fetched": 0, "kept_after_age": 0, "errors": 0},
-        "jobstash": {"fetched": 0, "kept_after_age": 0, "errors": 0},
-        "a16z": {"fetched": 0, "kept_after_age": 0, "errors": 0},
-        "yc-hn": {"fetched": 0, "kept_after_age": 0, "errors": 0},
-        "company-ats": {"fetched": 0, "kept_after_age": 0, "errors": 0},
-    }
-
-    # 1. python-jobspy (LinkedIn + Indeed, multi-region, age-filtered strictly)
-    scraped_jobspy, jobspy_errors = scrape_jobspy(searches_path, return_errors=True)
-    jobspy_jobs = _filter_recent(scraped_jobspy, max_age_hours, unknown_date_policy)
-    source_summary["jobspy"] = {
-        "fetched": len(scraped_jobspy),
-        "kept_after_age": len(jobspy_jobs),
-        "errors": jobspy_errors,
-    }
-    all_jobs.extend(jobspy_jobs)
-    logger.info("JobSpy after age filter: %d", len(jobspy_jobs))
-
-    # 2. web3.career (niche source)
-    scraped_web3, web3_errors = scrape_web3career(
-        tags=web3career_tags,
-        max_pages=web3career_pages,
-        return_errors=True,
-    )
-    web3_fetched = len(scraped_web3)
-    scraped_web3, web3_healthy = _quarantine_if_missing_dates(
-        "web3career", scraped_web3
-    )
-    if not web3_healthy:
-        web3_errors += 1
-    web3_jobs = _filter_recent(scraped_web3, niche_max_age, unknown_date_policy)
-    source_summary["web3career"] = {
-        "fetched": web3_fetched,
-        "kept_after_age": len(web3_jobs),
-        "errors": web3_errors,
-        "healthy": web3_healthy,
-    }
-    all_jobs.extend(web3_jobs)
-    logger.info("web3.career: %d", len(web3_jobs))
-
-    # 3. remoteok (niche age window for crypto/web3 listings)
-    scraped_remoteok, remoteok_errors = scrape_remoteok(tags=remoteok_tags, return_errors=True)
-    remoteok_jobs = _filter_recent(scraped_remoteok, niche_max_age, unknown_date_policy)
-    source_summary["remoteok"] = {
-        "fetched": len(scraped_remoteok),
-        "kept_after_age": len(remoteok_jobs),
-        "errors": remoteok_errors,
-    }
-    all_jobs.extend(remoteok_jobs)
-    logger.info("RemoteOK after age filter: %d", len(remoteok_jobs))
-
-    # 4. Cryptocurrency Jobs engineering listings
-    scraped_cryptocurrencyjobs, cryptocurrencyjobs_errors = scrape_cryptocurrencyjobs(
-        paths=cryptocurrencyjobs_paths,
-        return_errors=True,
-    )
-    cryptocurrencyjobs = _filter_recent(
-        scraped_cryptocurrencyjobs,
-        niche_max_age,
-        unknown_date_policy,
-    )
-    source_summary["cryptocurrencyjobs"] = {
-        "fetched": len(scraped_cryptocurrencyjobs),
-        "kept_after_age": len(cryptocurrencyjobs),
-        "errors": cryptocurrencyjobs_errors,
-    }
-    all_jobs.extend(cryptocurrencyjobs)
-    logger.info("Cryptocurrency Jobs after age filter: %d", len(cryptocurrencyjobs))
-
-    # 5. CryptoJobsList RSS — removed 2026-07: feed returns 0 entries (dead).
-    # source_summary keeps its zeroed "cryptojobslist" entry for schema stability.
-
-    # 6. JobStash (crypto-native aggregator; real dates)
-    scraped_jobstash, jobstash_errors = scrape_jobstash(
-        pages=config.get("jobstash_pages", 2),
-        return_errors=True,
-    )
-    jobstash_jobs = _filter_recent(scraped_jobstash, niche_max_age, unknown_date_policy)
-    source_summary["jobstash"] = {
-        "fetched": len(scraped_jobstash),
-        "kept_after_age": len(jobstash_jobs),
-        "errors": jobstash_errors,
-    }
-    all_jobs.extend(jobstash_jobs)
-    logger.info("JobStash after age filter: %d", len(jobstash_jobs))
-
-    # 7. a16z portfolio board (remote Engineering; real dates, ATS apply URLs)
-    scraped_a16z, a16z_errors = scrape_a16z(
-        max_jobs=config.get("a16z_max_jobs", 400),
-        return_errors=True,
-    )
-    a16z_jobs = _filter_recent(scraped_a16z, niche_max_age, unknown_date_policy)
-    source_summary["a16z"] = {
-        "fetched": len(scraped_a16z),
-        "kept_after_age": len(a16z_jobs),
-        "errors": a16z_errors,
-    }
-    all_jobs.extend(a16z_jobs)
-    logger.info("a16z after age filter: %d", len(a16z_jobs))
-
-    # 8. YC job posts via the Hacker News API (real dates)
-    scraped_hn, hn_errors = scrape_hn_jobs(
-        max_items=config.get("hn_jobs_max_items", 50),
-        return_errors=True,
-    )
-    hn_jobs = _filter_recent(scraped_hn, niche_max_age, unknown_date_policy)
-    source_summary["yc-hn"] = {
-        "fetched": len(scraped_hn),
-        "kept_after_age": len(hn_jobs),
-        "errors": hn_errors,
-    }
-    all_jobs.extend(hn_jobs)
-    logger.info("YC (HN) after age filter: %d", len(hn_jobs))
-
-    # 9. Verified official company ATS JSON boards
-    scraped_ats, ats_errors = scrape_company_boards(
-        greenhouse_boards=config.get("greenhouse_boards", []),
-        lever_orgs=config.get("lever_orgs", []),
-        ashby_boards=config.get("ashby_boards", []),
-        return_errors=True,
-    )
-    ats_jobs = _filter_recent(scraped_ats, niche_max_age, unknown_date_policy)
-    source_summary["company-ats"] = {
-        "fetched": len(scraped_ats),
-        "kept_after_age": len(ats_jobs),
-        "errors": ats_errors,
-    }
-    all_jobs.extend(ats_jobs)
-    logger.info("Company ATS after age filter: %d", len(ats_jobs))
-    logger.info("Stage 1 source summary: %s", source_summary)
+    adapters = [
+        SourceAdapter(
+            name="jobspy",
+            fetch=lambda: scrape_jobspy(searches_path, return_errors=True),
+            max_age_hours=max_age_hours,
+        ),
+        SourceAdapter(
+            name="web3career",
+            fetch=lambda: scrape_web3career(
+                tags=web3career_tags,
+                max_pages=web3career_pages,
+                return_errors=True,
+            ),
+            max_age_hours=niche_max_age,
+            minimum_dated_ratio=0.5,
+        ),
+        SourceAdapter(
+            name="remoteok",
+            fetch=lambda: scrape_remoteok(tags=remoteok_tags, return_errors=True),
+            max_age_hours=niche_max_age,
+        ),
+        SourceAdapter(
+            name="cryptocurrencyjobs",
+            fetch=lambda: scrape_cryptocurrencyjobs(
+                paths=cryptocurrencyjobs_paths, return_errors=True
+            ),
+            max_age_hours=niche_max_age,
+        ),
+        SourceAdapter(
+            name="jobstash",
+            fetch=lambda: scrape_jobstash(
+                pages=config.get("jobstash_pages", 2), return_errors=True
+            ),
+            max_age_hours=niche_max_age,
+        ),
+        SourceAdapter(
+            name="a16z",
+            fetch=lambda: scrape_a16z(
+                max_jobs=config.get("a16z_max_jobs", 400), return_errors=True
+            ),
+            max_age_hours=niche_max_age,
+        ),
+        SourceAdapter(
+            name="yc-hn",
+            fetch=lambda: scrape_hn_jobs(
+                max_items=config.get("hn_jobs_max_items", 50), return_errors=True
+            ),
+            max_age_hours=niche_max_age,
+        ),
+        SourceAdapter(
+            name="company-ats",
+            fetch=lambda: scrape_company_boards(
+                greenhouse_boards=config.get("greenhouse_boards", []),
+                lever_orgs=config.get("lever_orgs", []),
+                ashby_boards=config.get("ashby_boards", []),
+                return_errors=True,
+            ),
+            max_age_hours=niche_max_age,
+        ),
+    ]
+    source_run = run_sources(adapters, unknown_date_policy)
+    all_jobs = source_run.jobs
 
     raw_jobs = list(all_jobs)
 
