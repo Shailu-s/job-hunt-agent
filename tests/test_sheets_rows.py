@@ -21,10 +21,12 @@ class SheetsRowTests(unittest.TestCase):
             "2026-07-10",
         )
 
-        self.assertEqual(len(row), 12)
+        self.assertEqual(len(row), 18)
         self.assertEqual(row[3], "Remote")
         self.assertEqual(row[5], "https://example.com/job")
         self.assertEqual(row[11], "Apply now")
+        self.assertEqual(row[12], "")
+        self.assertEqual(row[15:18], ["", "", ""])
 
     def test_p3_row_uses_review_lane(self):
         row = _job_to_row(

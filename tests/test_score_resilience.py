@@ -28,6 +28,7 @@ class ScoreResilienceTests(unittest.TestCase):
         self.assertEqual(scored[0]["priority"], "P3")
         self.assertEqual(scored[0]["lane"], "Review")
         self.assertEqual(scored[0]["scoring_status"], "fallback")
+        self.assertEqual(scored[0]["confidence"], "Low")
         self.assertIn("LLM unavailable", scored[0]["match_reason"])
 
 

@@ -1,6 +1,6 @@
 # Job Hunt Agent Improvement Progress
 
-Last updated: 2026-07-15 16:58 IST
+Last updated: 2026-07-15
 
 ## Objective
 
@@ -37,8 +37,8 @@ within India, and hybrid roles within India.
 | P2.3 | Refactor discovery into source adapters plus one runner | Complete | shared freshness/health/metrics behavior has one interface |
 | P2.4 | Add structured `DiscoveryRun` funnel reporting | Complete | fetched → fresh → eligible → relevant → new → scored → pushed is recorded |
 | P3.1 | Deepen canonical Job model and identity | Complete | date provenance and snapshots do not rely on shared mutable dictionaries |
-| P3.2 | Improve Sheet application workflow | In progress | eligibility, confidence, resume variant, applied/follow-up fields supported |
-| P3.3 | Create backend and blockchain resume variants | Pending | each scored job selects the relevant evidence/resume variant |
+| P3.2 | Improve Sheet application workflow | Complete | eligibility, confidence, resume variant, applied/follow-up fields supported |
+| P3.3 | Create backend and blockchain resume variants | Complete | each scored job selects the relevant evidence/resume variant |
 
 ## Decisions
 
@@ -250,3 +250,27 @@ within India, and hybrid roles within India.
 - Verification: 36 tests passed; Python compilation and diff checks passed.
 - Next: P3.2, extend the Sheet tracking workflow while preserving current rows
   and manually edited statuses.
+
+### Checkpoint commit
+
+- `d841d15` — Preserve immutable job discovery snapshots.
+
+### 2026-07-15 — P3.2 complete
+
+- Extended the Sheet from 12 to 18 columns by appending Eligibility, Confidence,
+  Resume Variant, Applied Date, Follow-up Date, and Notes.
+- Header upgrade only appends new headers; it does not rewrite existing rows or
+  manually edited Status values.
+- New scored jobs carry deterministic eligibility and confidence values.
+- Updated the rebuild script to use the same row interface as normal writes.
+
+### 2026-07-15 — P3.3 complete
+
+- Added ATS-oriented `resumes/BACKEND-GO.md` and
+  `resumes/BLOCKCHAIN-SOLIDITY.md` variants based on the supplied resume.
+- Added deterministic per-job resume selection; the chosen variant is written to
+  the Sheet and uses the existing role-specific evidence selection.
+- Verification: 38 tests passed; Python compilation and diff checks passed.
+- Remaining action: observe the next scheduled live run and use its structured
+  metrics to tune source/query thresholds. No additional Getro/BNB API work is
+  planned.

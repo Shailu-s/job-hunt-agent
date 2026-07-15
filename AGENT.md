@@ -63,6 +63,7 @@ Sheet layout:
 ```text
 A Priority | B Job Title | C Company | D Location | E Source | F Job URL
 G AI Score | H Match Reason | I Cover Letter | J Date Posted | K Date Found | L Status
+M Eligibility | N Confidence | O Resume Variant | P Applied Date | Q Follow-up Date | R Notes
 ```
 
 Before scoring live runs, the agent reads existing Sheet URLs and canonical job
@@ -107,7 +108,7 @@ python agent.py --no-liveness
 
 ## Migration
 
-Run once after deploying the 12-column sheet layout:
+Run once only when migrating the legacy sheet that lacks the Location column:
 
 ```bash
 python migrate_sheet_location.py

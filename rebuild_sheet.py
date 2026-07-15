@@ -11,12 +11,12 @@ from dotenv import load_dotenv
 from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
 
+from stages.sheets import HEADER, _job_to_row
+
 load_dotenv()
 
 SCOPES     = ["https://www.googleapis.com/auth/spreadsheets"]
 SHEET_NAME = "Sheet1"
-HEADER     = ["Priority", "Job Title", "Company", "Location", "Source", "Job URL",
-               "AI Score", "Match Reason", "Cover Letter", "Date Posted", "Date Found", "Status"]
 
 sheet_id = os.getenv("GOOGLE_SHEET_ID")
 creds    = Credentials.from_service_account_file("credentials.json", scopes=SCOPES)
@@ -77,20 +77,7 @@ rows = [HEADER]
 for job in jobs:
     if job.get("priority") == "skip":
         continue
-    rows.append([
-        job.get("priority", ""),
-        job.get("title", ""),
-        job.get("company", ""),
-        job.get("location", "") or ("Remote" if job.get("is_remote") else ""),
-        job.get("source", ""),
-        job.get("url", ""),
-        f"{job.get('ai_score', '')}★",
-        job.get("match_reason", ""),
-        job.get("cover_letter", ""),
-        job.get("date_posted", ""),
-        today,
-        "To Apply",
-    ])
+    rows.append(_job_to_row(job, today))
 
 print(f"Rows to write (excl header): {len(rows)-1}")
 

@@ -37,7 +37,11 @@ Sheet layout after migration:
 ```text
 A Priority | B Job Title | C Company | D Location | E Source | F Job URL
 G AI Score | H Match Reason | I Cover Letter | J Date Posted | K Date Found | L Status
+M Eligibility | N Confidence | O Resume Variant | P Applied Date | Q Follow-up Date | R Notes
 ```
+
+Existing 12-column sheets are upgraded by appending M–R to the header; existing
+rows and manually edited statuses are not rewritten.
 
 ## Migration
 

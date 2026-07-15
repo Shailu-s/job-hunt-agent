@@ -6,6 +6,8 @@ Skips URLs already in the sheet (duplicate prevention).
 Column layout:
 A: Priority | B: Job Title | C: Company | D: Location | E: Source | F: Job URL
 G: AI Score | H: Match Reason | I: Cover Letter | J: Date Posted | K: Date Found | L: Status
+M: Eligibility | N: Confidence | O: Resume Variant | P: Applied Date
+Q: Follow-up Date | R: Notes
 """
 
 import logging
@@ -25,6 +27,7 @@ SHEET_NAME  = "Sheet1"
 HEADER      = [
     "Priority", "Job Title", "Company", "Location", "Source", "Job URL",
     "AI Score", "Match Reason", "Cover Letter", "Date Posted", "Date Found", "Status",
+    "Eligibility", "Confidence", "Resume Variant", "Applied Date", "Follow-up Date", "Notes",
 ]
 
 
@@ -61,7 +64,7 @@ def _ensure_header(svc, sheet_id: str):
     existing = header_row[0]
     if len(existing) < 6 or existing[5] != "Job URL":
         logger.error(
-            "Sheet header is not the 12-column layout. Run python migrate_sheet_location.py before appending rows."
+            "Sheet header lacks Job URL in column F. Run python migrate_sheet_location.py before appending rows."
         )
         raise RuntimeError("Sheet header requires migration")
 
@@ -80,7 +83,7 @@ def _existing_jobs(svc, sheet_id: str) -> ExistingJobs:
     """Read tracked URLs and canonical company/title identities."""
     try:
         result = svc.spreadsheets().values().get(
-            spreadsheetId=sheet_id, range=f"{SHEET_NAME}!A:L"
+            spreadsheetId=sheet_id, range=f"{SHEET_NAME}!A:R"
         ).execute()
         urls: set[str] = set()
         fingerprints: set[str] = set()
@@ -145,6 +148,12 @@ def _job_to_row(job: dict, today: str) -> list:
         job.get("date_posted", ""),       # real post date (staleness visible in sheet)
         today,
         job.get("lane") or ("Review" if job.get("priority") == "P3" else "Apply now"),
+        job.get("eligibility_reason", ""),
+        job.get("confidence", ""),
+        job.get("resume_variant", ""),
+        "",
+        "",
+        "",
     ]
 
 
@@ -199,7 +208,7 @@ def push_to_sheets(
 
     svc.spreadsheets().values().append(
         spreadsheetId=sheet_id,
-        range=f"{SHEET_NAME}!A:L",
+        range=f"{SHEET_NAME}!A:R",
         valueInputOption="RAW",
         insertDataOption="INSERT_ROWS",
         body={"values": rows},

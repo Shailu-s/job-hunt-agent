@@ -141,6 +141,33 @@ def _to_lane(priority: str) -> str:
     return "Skip"
 
 
+def _confidence(priority: str, scoring_status: str) -> str:
+    if scoring_status == "fallback":
+        return "Low"
+    if priority == "P1":
+        return "High"
+    if priority in {"P2", "P3"}:
+        return "Medium"
+    return "Low"
+
+
+def _resume_variant(job: dict) -> str:
+    text = f"{job.get('title', '')} {job.get('description', '')}".lower()
+    blockchain_signals = (
+        "solidity", "smart contract", "evm", "blockchain", "defi", "web3",
+        "protocol", "rollup", "layer 2", "l2", "ethereum", "vault",
+    )
+    backend_signals = (
+        "backend", "golang", "distributed systems", "microservices", "grpc",
+        "postgres", "platform", "api", "infrastructure",
+    )
+    blockchain_score = sum(signal in text for signal in blockchain_signals)
+    backend_score = sum(signal in text for signal in backend_signals)
+    if blockchain_score >= 2 or blockchain_score > backend_score:
+        return "Blockchain / Solidity"
+    return "Backend / Go"
+
+
 def _heuristic_score(job: dict, profile: dict) -> tuple[int, str]:
     """
     Offline deterministic fallback scoring used when LLM calls are disabled.
@@ -337,6 +364,9 @@ def score_jobs(
         job["match_reason"] = reason
         job["priority"]     = priority
         job["lane"]         = _to_lane(priority)
+        job["eligibility_reason"] = eligibility.reason
+        job["confidence"]   = _confidence(priority, scoring_status)
+        job["resume_variant"] = _resume_variant(job)
         job["cover_letter"] = ""
         job["scoring_status"] = scoring_status
 
