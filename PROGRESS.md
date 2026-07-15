@@ -274,3 +274,8 @@ within India, and hybrid roles within India.
 - Remaining action: observe the next scheduled live run and use its structured
   metrics to tune source/query thresholds. No additional Getro/BNB API work is
   planned.
+
+### Final implementation checkpoint
+
+- `c5bae13` — Add application workflow and resume variants.
+- Full verification after commit: 38 tests passed; Python compilation passed.
