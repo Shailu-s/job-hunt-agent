@@ -1,6 +1,6 @@
 # Job Hunt Agent
 
-Job-search agent for senior backend, Golang, Solidity, and blockchain protocol roles.
+Job-search agent for backend, language-flexible SDE, Solidity, and blockchain protocol roles.
 It scrapes multiple job sources, filters by freshness/location/relevance, scores fit with
 OpenAI, generates a cover letter for P1 roles, and appends P1/P2/P3 jobs to Google Sheets.
 P1/P2 rows use the `Apply now` status; P3 and scoring fallbacks use `Review`.
@@ -32,7 +32,7 @@ Leave `OPENAI_MODEL` blank to use `gpt-4o-mini`.
 Create a Google service account with Sheets API access, download `credentials.json`,
 place it in the repo root, and share the target sheet with the service account email.
 
-Sheet layout after migration:
+The first 18 columns preserve the application workflow:
 
 ```text
 A Priority | B Job Title | C Company | D Location | E Source | F Job URL
@@ -40,8 +40,9 @@ G AI Score | H Match Reason | I Cover Letter | J Date Posted | K Date Found | L 
 M Eligibility | N Confidence | O Resume Variant | P Applied Date | Q Follow-up Date | R Notes
 ```
 
-Existing 12-column sheets are upgraded by appending M–R to the header; existing
-rows and manually edited statuses are not rewritten.
+Columns S–AO append role/query provenance, normalized city and work arrangement,
+salary and experience facts, age, liveness, decision reasons, source tier, model,
+and date provenance. Existing rows and manually edited statuses are not rewritten.
 
 ## Migration
 
@@ -81,26 +82,32 @@ python agent.py --no-liveness
 
 ## Sources
 
-- python-jobspy: LinkedIn, Indeed, and Google for USA/global remote and India remote/hybrid
-- USA jobspy searches also use ZipRecruiter and Google Jobs
+- python-jobspy: 38 bounded LinkedIn, Indeed, and Google query variants for global
+  remote and India onsite/hybrid/remote roles
 - web3.career filtered pages
 - RemoteOK public API
 - Cryptocurrency Jobs engineering listings
-- Verified official company ATS boards: Fireblocks and Consensys (Greenhouse), Offchain
-  Labs and Ledger (Lever), Alchemy, Eigen Labs, and OP Labs (Ashby)
-- CryptoJobsList RSS
+- Official ATS boards including PhonePe, Postman, CRED, Fireblocks, Consensys,
+  Offchain Labs, Ledger, Alchemy, Eigen Labs, and OP Labs
+- Official Google Careers India results
+- Remotive, We Work Remotely, Arbeitnow, and Jobicy remote feeds
+- Published Plexus, RecruitBlock, and Proof of Talent recruiter boards
 
 The agent logs a per-source summary at the end of Stage 1. It also enriches up to
 25 relevant web3.career jobs with detail-page text before scoring.
 
-Worldwide remote and India remote jobs are eligible. Hybrid jobs within India are
-eligible; onsite-only and foreign country-locked roles are rejected.
+Bengaluru, Hyderabad, and Pune onsite/hybrid/remote jobs are eligible. Other India
+cities require disclosed compensation of at least INR 50 LPA. Disclosed pay below
+INR 30 LPA in preferred cities or USD 50,000 for foreign remote roles is rejected.
+Foreign roles must be explicitly workable from India; a remote flag never overrides
+a concrete foreign location restriction.
 
 ## Freshness
 
-LinkedIn/Indeed/ZipRecruiter/Google results use each search's `hours_old` window.
-Niche sources use `niche_sources_max_age_hours` (default/configured: 336 hours).
-Jobs with unknown dates follow `unknown_date_policy` (`keep` by default).
+JobSpy results use each query's `hours_old` window. Verified first-party applications
+remain discoverable for 90 days while live; aggregator-only jobs expire after 14 days.
+Daily liveness checks move closed, unapplied rows to `Archive`; applied/interview/offer
+rows are protected.
 
 ## Artifacts
 
@@ -110,6 +117,8 @@ Each run writes trace files under `generated/`:
 - `discovered_jobs_deduped_*.json|txt`
 - `discovered_jobs_filtered_*.json|txt`
 - `scored_jobs_*.json|txt`
+- `active_inventory_*.json|txt`
+- `run_metrics_*.json`
 
 The agent removes root-level generated `.json` and `.txt` artifacts older than 14 days.
 

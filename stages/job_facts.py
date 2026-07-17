@@ -114,7 +114,13 @@ def extract_job_facts(job: dict) -> JobFacts:
     city = next((city for city in PREFERRED_INDIA_CITIES if city in location.lower()), "")
     if not city:
         city = next((city for city in INDIA_LOCATIONS if city != "india" and city in location.lower()), "")
-    country = "India" if any(term in location.lower() for term in INDIA_LOCATIONS) else ""
+    country = "India" if (
+        bool(re.search(
+            r"\b(india|bengaluru|bangalore|mumbai|pune|hyderabad|chennai|delhi|noida|gurugram|gurgaon|kolkata|ahmedabad)\b",
+            location, re.IGNORECASE,
+        ))
+        or bool(re.search(r"(?:^|,)\s*IN\s*$", location, re.IGNORECASE))
+    ) else ""
 
     fully_remote = any(term in lower for term in ("fully remote", "100% remote", "remote-first", "work from anywhere", "remote worldwide", "remote - worldwide"))
     hybrid = "hybrid" in lower and not fully_remote

@@ -15,6 +15,17 @@ class RelevanceFilterTests(unittest.TestCase):
             ("Site Reliability Engineer", "Operate Kubernetes, Terraform, CI/CD and cloud incidents.", "excluded"),
             ("Senior Java Backend Developer", "Spring Boot and Java specialist.", "excluded"),
             ("Experienced SMA Trader", "Trade portfolios and manage risk.", "excluded"),
+            ("Software Engineer, AI Agents", "Build agent systems in Python.", "excluded"),
+            ("AI Infrastructure Engineer - Golang", "Build AI infrastructure in Go.", "excluded"),
+            ("SDE 1 - Data", "Build data pipelines.", "excluded"),
+            ("Software Development Engineer in Test", "Own test automation.", "excluded"),
+            ("Software Engineer, Firmware", "Embedded firmware development.", "excluded"),
+            ("Solutions Architect", "Design blockchain customer solutions.", "excluded"),
+            ("Get hired in web3 - JOB GUARANTEED", "Training program for blockchain jobs.", "excluded"),
+            ("Account Executive, Enterprise", "Sell blockchain infrastructure.", "excluded"),
+            ("Architect - Cloud Technologies", "Blockchain customer platform.", "excluded"),
+            ("Senior Software Engineer, ML Compiler", "Build compiler frameworks.", "excluded"),
+            ("Service Delivery Engineer, SRE", "Go services and operational delivery.", "excluded"),
         ]
 
         for title, description, expected in cases:

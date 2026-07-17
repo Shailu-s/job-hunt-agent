@@ -316,12 +316,13 @@ def run(
     logger.info("\n--- Stage 3: PUSH TO SHEETS ---")
     if dry_run:
         added = 0
-        logger.info("[DRY RUN] Would push %d jobs to Sheets", len(scored))
-        for j in scored[:5]:
+        pushable = [job for job in scored if job.get("priority") in {"P1", "P2", "P3"}]
+        logger.info("[DRY RUN] Would push %d jobs to Sheets", len(pushable))
+        for j in pushable[:5]:
             stars = "★" * j.get("ai_score", 0) + "☆" * (5 - j.get("ai_score", 0))
             logger.info("  [%s] %s %s @ %s", j.get("priority"), stars, j.get("title"), j.get("company"))
-        if len(scored) > 5:
-            logger.info("  ... and %d more", len(scored) - 5)
+        if len(pushable) > 5:
+            logger.info("  ... and %d more", len(pushable) - 5)
     elif not sheet_id or sheet_id == "your_google_sheet_id_here":
         added = 0
         logger.warning("GOOGLE_SHEET_ID not configured — skipping Sheets push")

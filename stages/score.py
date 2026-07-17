@@ -176,36 +176,29 @@ def _heuristic_score(job: dict, profile: dict) -> tuple[int, str]:
     desc = (job.get("description") or "").lower()[:1200]
     text = f"{title} {desc}"
 
-    non_fit_patterns = [
-        r"\bjunior\b", r"\bintern\b", r"\bprincipal\b",
-        r"\bmanager\b", r"\bdirector\b", r"\bvp\b", r"\bhead of\b",
-        r"\bsales\b", r"\bmarketing\b", r"\bdesigner\b", r"\bml engineer\b",
-        r"\bdata scientist\b", r"\bjava developer\b", r"\bphp developer\b",
-        r"\bruby developer\b", r"\bfront.?end\b", r"\bmobile\b",
-    ]
-    if any(re.search(p, text) for p in non_fit_patterns):
-        return 1, "Filtered by role/seniority/stack mismatch patterns."
-
     role_signals = [
-        "golang", "go backend", "backend engineer", "backend developer",
+        "golang", "python", "node.js", "typescript", "javascript", "rust",
+        "go backend", "backend engineer", "backend developer",
         "blockchain", "web3", "defi", "smart contract", "solidity",
         "protocol engineer", "evm", "l2", "rollup", "foundry", "hardhat",
+        "distributed systems", "microservices", "grpc", "postgresql",
     ]
     score_hits = sum(1 for s in role_signals if s in text)
 
     preferred_roles = [r.lower() for r in profile.get("preferred_roles", [])]
     preferred_hit = any(r and r in text for r in preferred_roles[:8])
 
-    if score_hits >= 6:
+    role_family = job.get("role_family") or qualify_job(job, profile).role.family
+    if score_hits >= 7:
         score = 5
     elif score_hits >= 3:
         score = 4
-    elif score_hits >= 1 or preferred_hit:
+    elif score_hits >= 1 or preferred_hit or role_family != "excluded":
         score = 3
     else:
         score = 2
 
-    reason = f"Heuristic fit based on {score_hits} role/domain keyword matches."
+    reason = f"Heuristic {role_family} fit based on {score_hits} evidence matches."
     return score, reason
 
 

@@ -2,9 +2,9 @@
 
 ## Purpose
 
-Daily job-search pipeline for senior backend, Golang, Solidity, and blockchain protocol
-roles. The agent targets worldwide remote roles workable from India, India remote
-roles, and hybrid roles within India.
+Daily job-search pipeline for backend, language-flexible SDE, Solidity, and blockchain
+protocol roles. It targets foreign remote roles workable from India and onsite,
+hybrid, or remote roles in Bengaluru, Hyderabad, and Pune.
 
 ## Architecture
 
@@ -24,16 +24,16 @@ Stage 3: Sheets   - append P1/P2/P3 rows, dedupe by URL and canonical company/ti
 - RemoteOK public API
 - Cryptocurrency Jobs engineering listings
 - JobStash, a16z portfolio jobs, and YC/Hacker News jobs
-- Official Greenhouse, Lever, and Ashby company boards
+- Official Greenhouse, Lever, and Ashby boards, including PhonePe, Postman, and CRED
+- Google Careers India, four global remote feeds, and published Web3 recruiter boards
 
 The flow is:
 
 1. Scrape configured searches and niche sources.
 2. Apply freshness filters. Unknown dates follow `unknown_date_policy` (`keep` by default).
 3. Deduplicate by URL and canonical `title+company`.
-4. Keep worldwide/India remote and India hybrid roles; drop onsite-only and
-   country-locked foreign roles.
-5. Apply backend/blockchain relevance filters.
+4. Apply the preferred-city, compensation, experience, and foreign-remote policy.
+5. Apply the explicit role taxonomy before any AI call.
 6. Enrich up to 25 relevant web3.career jobs from their detail pages.
 
 The source summary log has `{source: {fetched, kept_after_age, errors}}` so failing
@@ -43,7 +43,8 @@ sources are visible in `agent.log`.
 
 - Default model: `gpt-4o-mini`
 - Override: `OPENAI_MODEL`
-- Scoring uses OpenAI Chat Completions with JSON mode.
+- Hard role/location/compensation decisions are deterministic; OpenAI only ranks
+  qualified or uncertain jobs.
 - API calls retry rate limits and OpenAI 5xx errors with 1s, 2s, and 4s backoff.
 - `--no-llm` uses the deterministic local heuristic and skips cover letters.
 
@@ -51,8 +52,8 @@ Score scale:
 
 | Score | Priority | Meaning |
 |---|---|---|
-| 5 | P1 | Direct Golang/Solidity/blockchain protocol match |
-| 4 | P2 | Strong backend/blockchain overlap with small gaps |
+| 5 | P1 | Exceptional evidence-backed match |
+| 4 | P2 | Strong backend/SDE/blockchain overlap with small gaps |
 | 3 | P3 | Partial fit |
 | 1-2 | skip | Not worth tracking |
 
@@ -66,10 +67,13 @@ G AI Score | H Match Reason | I Cover Letter | J Date Posted | K Date Found | L 
 M Eligibility | N Confidence | O Resume Variant | P Applied Date | Q Follow-up Date | R Notes
 ```
 
+S–AO contain role/query provenance, normalized eligibility facts, liveness,
+decision evidence, source tier, and model version.
+
 Before scoring live runs, the agent reads existing Sheet URLs and canonical job
-fingerprints and skips already tracked jobs. Before pushing, it checks
-LinkedIn and Indeed P1/P2/P3 jobs for obvious expired pages. Network errors and
-bot blocks are treated as alive.
+fingerprints and skips already tracked jobs. It checks new and existing published
+applications, keeps first-party jobs up to 90 days, expires aggregator-only jobs
+after 14 days, and moves closed unapplied rows to `Archive`.
 
 ## Operations
 

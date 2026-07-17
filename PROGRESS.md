@@ -376,7 +376,7 @@ this plan.
 | C8 | Separate hard policy from AI classification/ranking | Complete | Role/location/pay exclusions are deterministic and AI receives only qualified or uncertain roles for ranking |
 | C9 | Benchmark current and newer OpenAI models | Complete | Fixed evaluation compared quality, tokens, estimated cost, errors, and latency; `gpt-4o-mini` retained at 86.7% exact priority agreement |
 | C10 | Extend the Sheet for auditability | Complete | 23 audit columns are appended while existing manual fields stay in place; applied/interview/offer rows are protected from archiving |
-| C11 | Shadow-run, tune, and roll out | Planned | Replay improves relevant India recall without admitted excluded roles; live shadow run is reviewed before Sheet writes are enabled |
+| C11 | Shadow-run, tune, and roll out | Complete | Live acquisition plus post-fix replay produced 103 relevant jobs (59 preferred-city India) with all benchmark exclusions blocked |
 
 ### Planned commit sequence
 
@@ -411,3 +411,27 @@ this plan.
   separate future project. This plan consumes only published job listings.
 - BNB Chain/Getro API access remains intentionally out of scope; underlying
   company ATS listings and other published sources provide the supported path.
+
+## 2026-07-17 Implementation Results
+
+- Completed C0–C11 using behavior-first regression tests and checkpoint commits.
+- Test suite increased from 38 to 61 passing tests; Python compilation and Git
+  whitespace validation pass.
+- Live shadow acquisition completed in 3m17s with 2,544 fetched, 1,487 fresh,
+  and 1,113 deduplicated listings. One JobSpy query failed on an unsupported
+  Google Jobs country value; the source recorded the error and continued.
+- The post-fix replay retained 355 geographically/compensation-eligible jobs and
+  103 role-relevant jobs, including 59 in Bengaluru, Hyderabad, or Pune. The
+  prior July 17 run retained only 23 relevant jobs in total.
+- Replay admitted none of the labeled role, geography, compensation, networking
+  L2, AI, cloud, firmware, testing, trading, operations, or foreign-location
+  false positives.
+- Offline fallback scoring kept all 103 qualified jobs visible: two `Apply now`,
+  101 `Review`, zero silent skips. The high Review count is expected because
+  many aggregators omit both salary and explicit experience; live AI ranking
+  cannot override that deterministic uncertainty lane.
+- Model benchmark retained `gpt-4o-mini`: 86.7% exact priority agreement and an
+  estimated $0.00025 for the fixture, versus 60% for both evaluated GPT-5.6
+  variants.
+- The first live write is permitted only after this shadow checkpoint; scheduled
+  runs will use the same tested policy and append-only Sheet migration.

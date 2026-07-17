@@ -72,7 +72,10 @@ class CandidateEligibilityPolicy:
         title = (job.get("title") or "").lower()
         description = (job.get("description") or "")[:1200].lower()
         text = f"{location} {title} {description}"
-        is_india = any(term in text for term in _INDIA_TERMS)
+        is_india = facts.country == "India" or bool(re.search(
+            r"\b(india|indian|bengaluru|bangalore|mumbai|pune|hyderabad|chennai|delhi|noida|gurugram|gurgaon|kolkata|ahmedabad)\b",
+            text, re.IGNORECASE,
+        ))
         is_fully_remote = any(term in text for term in _FULLY_REMOTE_TERMS)
 
         for pattern in _RESTRICTED_REMOTE_RE:
@@ -84,6 +87,13 @@ class CandidateEligibilityPolicy:
 
         if facts.remote_scope == "restricted":
             return EligibilityDecision(False, "restricted_remote", facts=facts)
+
+        junior_title = re.search(
+            r"\b(junior|intern(?:ship)?|entry[ -]?level|early career|graduate|fresh grad|sde\s*(?:1|i)|software engineer\s*i)\b",
+            title, re.IGNORECASE,
+        )
+        if junior_title and facts.salary_min_annual is None:
+            return EligibilityDecision(False, "junior_requires_disclosed_compensation", facts=facts)
 
         def compensation_decision(scope: str) -> EligibilityDecision:
             if facts.salary_min_annual is not None:
@@ -126,6 +136,25 @@ class CandidateEligibilityPolicy:
             if is_india and self.allow_india_onsite:
                 return EligibilityDecision(True, "india_onsite")
             return EligibilityDecision(False, "onsite_only")
+
+        generic_remote_locations = {
+            "", "remote", "worldwide", "remote worldwide", "global", "global remote",
+            "anywhere", "apac", "remote apac", "asia", "remote asia",
+        }
+        allowed_scope_text = any(term in text for term in (
+            "worldwide", "work from anywhere", "remote anywhere", "global remote",
+            "remote globally", "remote apac", "apac remote", "remote asia",
+            "india remote", "remote india",
+        ))
+        normalized_location = re.sub(r"[^a-z]+", " ", location).strip()
+        explicit_foreign_location = (
+            bool(location)
+            and not is_india
+            and location not in generic_remote_locations
+            and normalized_location not in generic_remote_locations
+        )
+        if explicit_foreign_location and not allowed_scope_text:
+            return EligibilityDecision(False, f"foreign_location:{location[:40]}", facts=facts)
 
         has_remote_signal = bool(job.get("is_remote")) or any(
             term in text for term in _REMOTE_TERMS

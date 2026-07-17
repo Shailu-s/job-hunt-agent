@@ -20,15 +20,15 @@ _SPECIALIST_LANGUAGE_TITLE = re.compile(
     re.IGNORECASE,
 )
 _NON_ENGINEERING_TITLE = re.compile(
-    r"\b(trader|trading|sales|marketing|recruit|talent|designer|product manager|project manager|account manager|customer success|customer support|client operations|business development|finance|accounting|legal|compliance|analyst|researcher)\b",
+    r"\b(trader|trading|sales|marketing|recruit|talent|designer|product manager|project manager|account manager|account executive|customer success|customer support|customer product engineer|client operations|business development|finance|accounting|legal|compliance|analyst|researcher|solutions? architect|job guaranteed|training program)\b",
     re.IGNORECASE,
 )
 _MANAGEMENT_TITLE = re.compile(
-    r"\b(engineering manager|director|vice president|vp|head of|chief|cto|cio)\b",
+    r"\b(manager|director|vice president|vp|head of|chief|cto|cio)\b",
     re.IGNORECASE,
 )
 _EXCLUDED_TECH_TITLE = re.compile(
-    r"\b(devops|cloud engineer|data engineer|data scientist|machine learning|ml engineer|ai engineer|llm engineer|frontend|front-end|mobile|android|ios|flutter|react native)\b",
+    r"\b(devops|cloud (?:engineer|architect|platforms?|migration|infrastructure)|architect\s*[-–:]?\s*cloud|data engineer|data scientist|big data|machine learning|ml\b|ai(?:/ml)?\b|llm\b|frontend|front-end|mobile|android|ios|flutter|react native|firmware|embedded|engineer in test|sdet|test automation|production engineer|service delivery)\b|\bsde\s*1\s*[-–:]\s*data\b",
     re.IGNORECASE,
 )
 _BLOCKCHAIN = re.compile(

@@ -82,6 +82,23 @@ class LocationFilterTests(unittest.TestCase):
         })
         self.assertTrue(ok)
 
+    def test_remote_flag_cannot_override_concrete_foreign_location(self):
+        ok, reason = self.evaluate({
+            "title": "Backend Engineer", "location": "Bucharest, Romania",
+            "description": "Build Go APIs for a remote-first company. 5+ years.",
+            "is_remote": True,
+        })
+        self.assertFalse(ok)
+        self.assertEqual(reason, "foreign_location:bucharest, romania")
+
+    def test_indiana_is_not_mistaken_for_india(self):
+        ok, reason = self.evaluate({
+            "title": "Backend Engineer", "location": "Remote, Indiana, United States",
+            "description": "5+ years building Go services.", "is_remote": True,
+        })
+        self.assertFalse(ok)
+        self.assertTrue(reason.startswith("foreign_location"))
+
     def test_unknown_location_niche_board_is_kept(self):
         ok, reason = self.evaluate({
             "title": "DeFi Engineer",

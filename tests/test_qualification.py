@@ -28,6 +28,20 @@ class QualificationTests(unittest.TestCase):
         self.assertTrue(decision.qualified)
         self.assertEqual(decision.lane, "Review")
 
+    def test_junior_role_requires_disclosed_compensation(self):
+        undisclosed = qualify_job({
+            "title": "Software Engineer I", "location": "Bengaluru, India",
+            "description": "Build backend services in Python.",
+        })
+        disclosed = qualify_job({
+            "title": "Software Engineer I", "location": "Bengaluru, India",
+            "description": "Build backend services in Python. INR 35 LPA.",
+        })
+
+        self.assertFalse(undisclosed.qualified)
+        self.assertEqual(undisclosed.reason, "eligibility:junior_requires_disclosed_compensation")
+        self.assertTrue(disclosed.qualified)
+
 
 if __name__ == "__main__":
     unittest.main()

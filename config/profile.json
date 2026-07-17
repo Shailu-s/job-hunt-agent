@@ -35,7 +35,7 @@
     "allow_worldwide_remote": true,
     "allow_india_remote": true,
     "allow_india_hybrid": true,
-    "allow_india_onsite": false,
+    "allow_india_onsite": true,
     "keep_unknown_remote_board_locations": true
   },
 

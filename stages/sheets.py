@@ -244,15 +244,21 @@ def refresh_sheet_inventory(
     protected_statuses = {"applied", "interview", "offer", "rejected", "withdrawn"}
     active_updates = []
     archive_rows: list[tuple[int, list]] = []
-    checked = 0
+    candidates: list[tuple[str, int, list]] = []
     for sheet_row, raw in enumerate(rows[1:], start=2):
         row = list(raw) + [""] * (len(HEADER) - len(raw))
         status = str(row[indexes["Status"]]).strip().lower()
-        if status in protected_statuses or checked >= limit:
+        if status in protected_statuses:
             continue
         url = row[indexes["Job URL"]]
         if not url:
             continue
+        candidates.append((str(row[indexes["Last Checked"]] or ""), sheet_row, row))
+
+    candidates.sort(key=lambda item: (bool(item[0]), item[0], item[1]))
+    checked = 0
+    for _, sheet_row, row in candidates[:limit]:
+        url = row[indexes["Job URL"]]
         job = {
             "url": url,
             "source": row[indexes["Source"]],

@@ -35,14 +35,23 @@ Verify GitHub Actions is actually working:
 3. If LinkedIn is blocked on runners, keep the noon local run as the LinkedIn sweep; otherwise
    consider retiring launchd.
 
-## Noise policy (2026-07-14, per Shailendra)
+## Search policy (2026-07-17, per Shailendra)
 
-Zero tolerance for noise rows: no expired listings, no stale posts, no onsite-only roles,
-and no country-locked foreign "remote" roles. Worldwide remote and India remote roles are
-eligible; hybrid roles within India are also eligible. Deterministic eligibility is shared
-by discovery and scoring in `stages/eligibility.py`.
+Include backend roles in Go, Python, JavaScript, TypeScript, Node.js, and Rust;
+language-flexible SDE roles; blockchain/protocol/security roles; and software-heavy
+SRE. Exclude DevOps/cloud/data/AI, pure frontend/mobile, operations-heavy SRE, and
+Java/Kotlin/Scala/C#/PHP/Ruby/C++ specialist roles.
+
+Bengaluru, Hyderabad, and Pune onsite/hybrid/remote roles are eligible. Other India
+cities require explicit INR 50 LPA. Disclosed compensation must be at least INR 30
+LPA in preferred cities or USD 50,000 for foreign remote work. Foreign roles must be
+explicitly workable from India.
+
+Deterministic qualification lives in `stages/qualification.py`; AI ranks but cannot
+override hard role, geography, or compensation decisions.
 Prefer missing a borderline job over pushing a noise row. Stale rows are moved to the
-sheet's **Archive** tab, never left in the main list. Niche source age window: 7 days.
+sheet's **Archive** tab. First-party live applications have a 90-day window and
+aggregator-only jobs a 14-day window.
 
 New rows use two Sheet lanes: P1/P2 → `Apply now`; P3 and scoring fallbacks → `Review`.
 
