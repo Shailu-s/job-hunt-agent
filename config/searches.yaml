@@ -107,9 +107,12 @@ hn_jobs_max_items: 50
 greenhouse_boards:
   - { slug: fireblocks, company: Fireblocks }
   - { slug: consensys, company: Consensys }
+  - { slug: phonepe, company: PhonePe }
+  - { slug: postman, company: Postman }
 lever_orgs:
   - { slug: offchainlabs, company: Offchain Labs }
   - { slug: ledger, company: Ledger }
+  - { slug: cred, company: CRED }
 ashby_boards:
   - { slug: alchemy, company: Alchemy }
   - { slug: eigen-labs, company: Eigen Labs }
@@ -117,4 +120,11 @@ ashby_boards:
 
 # max age for niche sources (posts less frequently than LinkedIn/Indeed)
 niche_sources_max_age_hours: 168   # 7 days — older listings are usually filled/stale
+aggregator_max_age_hours: 336      # 14 days unless a first-party application is verified
+first_party_max_age_hours: 2160    # 90 days while the official application remains live
 unknown_date_policy: keep
+
+published_recruiter_boards:
+  - { slug: plexus, name: Plexus, url: "https://plexusrs.com/jobs/" }
+  - { slug: recruitblock, name: RecruitBlock, url: "https://recruitblock.io/jobs/" }
+  - { slug: proof-of-talent, name: Proof of Talent, url: "https://proofoftalent.co/blockchain-jobs" }

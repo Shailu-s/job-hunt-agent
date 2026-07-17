@@ -37,6 +37,9 @@ from stages.identity import job_fingerprint
 from stages.job import normalize_job as _normalize_job, snapshot_jobs
 from stages.roles import classify_role
 from stages.search_matrix import expand_searches
+from stages.published_sources import (
+    fetch_remote_feeds, scrape_google_careers, scrape_published_recruiter_boards,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -977,6 +980,8 @@ def discover_jobs(
         config = yaml.safe_load(f)
 
     niche_max_age = config.get("niche_sources_max_age_hours", 336)
+    aggregator_max_age = config.get("aggregator_max_age_hours", 336)
+    first_party_max_age = config.get("first_party_max_age_hours", 2160)
     unknown_date_policy = config.get("unknown_date_policy", "keep")
     remoteok_tags = config.get("remoteok_tags", ["blockchain", "web3", "golang", "solidity", "defi"])
     web3career_tags = config.get("web3career_tags", WEB3_CAREER_TAGS)
@@ -1040,7 +1045,24 @@ def discover_jobs(
                 ashby_boards=config.get("ashby_boards", []),
                 return_errors=True,
             ),
-            max_age_hours=niche_max_age,
+            max_age_hours=first_party_max_age,
+        ),
+        SourceAdapter(
+            name="google-careers",
+            fetch=lambda: scrape_google_careers(return_errors=True),
+            max_age_hours=first_party_max_age,
+        ),
+        SourceAdapter(
+            name="remote-feeds",
+            fetch=lambda: fetch_remote_feeds(return_errors=True),
+            max_age_hours=aggregator_max_age,
+        ),
+        SourceAdapter(
+            name="published-recruiters",
+            fetch=lambda: scrape_published_recruiter_boards(
+                config.get("published_recruiter_boards", []), return_errors=True
+            ),
+            max_age_hours=aggregator_max_age,
         ),
     ]
     source_run = run_sources(adapters, unknown_date_policy)

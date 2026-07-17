@@ -35,6 +35,13 @@ class SearchConfigTests(unittest.TestCase):
         self.assertTrue(india_locations)
         self.assertTrue(all(location.get("is_remote") is False for location in india_locations))
 
+    def test_india_first_party_boards_are_configured(self):
+        greenhouse = {board["slug"] for board in self.config["greenhouse_boards"]}
+        lever = {board["slug"] for board in self.config["lever_orgs"]}
+
+        self.assertTrue({"phonepe", "postman"} <= greenhouse)
+        self.assertIn("cred", lever)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -370,8 +370,8 @@ this plan.
 | C2 | Implement the finalized geography/compensation policy | Complete | Preferred-city office roles pass; other-city and disclosed-pay floors behave exactly as documented; uncertain roles route to `Review` |
 | C3 | Replace narrow relevance rules with a role taxonomy | Complete | All included role families pass fixtures and every excluded family fails; `L2/L3` networking cannot impersonate blockchain L2 |
 | C4 | Expand the search-query matrix | Complete | 38 backend-language, flexible SDE, blockchain-specialist, full-stack, software-SRE, and software-security queries are bounded and carry query provenance |
-| C5 | Add India first-party employer coverage | Planned | Target boards for major product and engineering employers are live-validated and report fetched/fresh/eligible counts independently |
-| C6 | Add global remote and published Web3 recruiter feeds | Planned | Remotive, We Work Remotely, Arbeitnow, Jobicy, Plexus, RecruitBlock, and Proof of Talent are evaluated; compliant stable sources are integrated with provenance |
+| C5 | Add India first-party employer coverage | Complete | PhonePe, Postman, CRED, and Google Careers official sources are configured; live Google parsing returned 20 India jobs |
+| C6 | Add global remote and published Web3 recruiter feeds | Complete | Remotive, We Work Remotely, Arbeitnow, Jobicy, Plexus, RecruitBlock, and Proof of Talent adapters preserve source and application provenance |
 | C7 | Add first-party liveness and active-inventory tracking | Planned | Live ATS jobs up to 90 days remain searchable, aggregator-only jobs expire at 14 days, closed applications are archived, and last-checked time is visible |
 | C8 | Separate hard policy from AI classification/ranking | Planned | Explicit location/pay exclusions remain deterministic; AI extracts ambiguous facts and ranks only eligible or uncertain roles |
 | C9 | Benchmark current and newer OpenAI models | Planned | A fixed labeled set compares precision, recall, cost, and latency; the smallest model meeting agreed quality thresholds is selected |
