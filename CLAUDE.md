@@ -53,3 +53,17 @@ New rows use two Sheet lanes: P1/P2 â†’ `Apply now`; P3 and scoring fallbacks â†
   phased roadmap with acceptance criteria.
 - Sister repo: `uma-job-agent` (same architecture, retargeted to Uma Lodhi, 2D animator).
   Changes of this kind should usually be mirrored there.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and PRDs are tracked in GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the default five-role triage vocabulary. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This is a single-context repository. See `docs/agents/domain.md`.
