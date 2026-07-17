@@ -35,6 +35,7 @@ from stages.discovery_runner import (
 from stages.discovery_run import DiscoveryRun
 from stages.identity import job_fingerprint
 from stages.job import normalize_job as _normalize_job, snapshot_jobs
+from stages.roles import classify_role
 
 logger = logging.getLogger(__name__)
 
@@ -148,34 +149,19 @@ def _passes_relevance(job: dict) -> tuple[bool, str]:
     Pass B: keep if title+description snippet contains >= 1 core signal,
             OR >= 3 bonus signals (catches good vague titles).
     """
-    title = job.get("title", "")
-    desc_snippet = (job.get("description", "") or "")[:600]
-    haystack = f"{title} {desc_snippet}"
-
-    # Pass A — title blocklist
-    for pattern in _TITLE_BLOCKLIST_RE:
-        if pattern.search(title):
-            return False, f"blocklist:{pattern.pattern}"
-
-    # Pass B — must have a core signal
-    for pattern in _CORE_SIGNALS_RE:
-        if pattern.search(haystack):
-            return True, f"core:{pattern.pattern}"
-
-    # Pass B fallback — 3+ bonus signals (generic "Senior Engineer" with Go+gRPC+Postgres)
-    bonus_hits = sum(1 for p in _BONUS_SIGNALS_RE if p.search(haystack))
-    if bonus_hits >= 3:
-        return True, f"bonus_signals:{bonus_hits}"
-
-    return False, "no_signal"
+    decision = classify_role(job)
+    return decision.eligible, f"role:{decision.reason}"
 
 
 def prefilter_jobs(jobs: list[dict]) -> list[dict]:
     """Apply A+B relevance filter. Logs a summary of what was dropped."""
     kept, dropped = [], []
     for job in jobs:
-        ok, reason = _passes_relevance(job)
+        role = classify_role(job)
+        ok, reason = role.eligible, f"role:{role.reason}"
         if ok:
+            job["role_family"] = role.family
+            job["relevance_reason"] = reason
             kept.append(job)
         else:
             dropped.append((job["title"], job["source"], reason))
