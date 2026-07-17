@@ -372,10 +372,10 @@ this plan.
 | C4 | Expand the search-query matrix | Complete | 38 backend-language, flexible SDE, blockchain-specialist, full-stack, software-SRE, and software-security queries are bounded and carry query provenance |
 | C5 | Add India first-party employer coverage | Complete | PhonePe, Postman, CRED, and Google Careers official sources are configured; live Google parsing returned 20 India jobs |
 | C6 | Add global remote and published Web3 recruiter feeds | Complete | Remotive, We Work Remotely, Arbeitnow, Jobicy, Plexus, RecruitBlock, and Proof of Talent adapters preserve source and application provenance |
-| C7 | Add first-party liveness and active-inventory tracking | In progress | 90/14-day lifecycle, liveness annotation, timestamps, and active artifacts are complete; physical Sheet archiving lands with C10 |
+| C7 | Add first-party liveness and active-inventory tracking | Complete | 90/14-day lifecycle, daily liveness, active artifacts, and protected physical archiving are implemented |
 | C8 | Separate hard policy from AI classification/ranking | Complete | Role/location/pay exclusions are deterministic and AI receives only qualified or uncertain roles for ranking |
 | C9 | Benchmark current and newer OpenAI models | Complete | Fixed evaluation compared quality, tokens, estimated cost, errors, and latency; `gpt-4o-mini` retained at 86.7% exact priority agreement |
-| C10 | Extend the Sheet for auditability | Planned | Sheet records lane, normalized role family, source/query, city, arrangement, compensation, experience, age, last checked, liveness, and decision reasons without rewriting manual fields |
+| C10 | Extend the Sheet for auditability | Complete | 23 audit columns are appended while existing manual fields stay in place; applied/interview/offer rows are protected from archiving |
 | C11 | Shadow-run, tune, and roll out | Planned | Replay improves relevant India recall without admitted excluded roles; live shadow run is reviewed before Sheet writes are enabled |
 
 ### Planned commit sequence

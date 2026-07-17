@@ -20,7 +20,7 @@ class SheetsFailClosedTests(unittest.TestCase):
         update = values.update.call_args.kwargs
         self.assertEqual(update["range"], "Sheet1!A1")
         self.assertEqual(update["body"]["values"], [HEADER])
-        self.assertEqual(len(HEADER), 18)
+        self.assertEqual(len(HEADER), 41)
 
     def test_existing_url_read_failure_is_not_treated_as_empty_sheet(self):
         service = Mock()

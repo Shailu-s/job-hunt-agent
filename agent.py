@@ -25,7 +25,7 @@ from stages.liveness import check_alive
 from stages.inventory import annotate_inventory
 from stages.score import score_jobs
 from stages.identity import job_fingerprint
-from stages.sheets import get_existing_jobs, push_to_sheets
+from stages.sheets import get_existing_jobs, push_to_sheets, refresh_sheet_inventory
 
 
 def setup_logging(log_file: str = "agent.log"):
@@ -328,6 +328,9 @@ def run(
     else:
         added = push_to_sheets(scored, sheet_id=sheet_id)
         logger.info("Pushed %d new rows to Google Sheets", added)
+        if not no_liveness:
+            inventory_sync = refresh_sheet_inventory(sheet_id)
+            logger.info("Sheet inventory: %s", inventory_sync)
     metrics["funnel"]["pushable_after_liveness"] = sum(
         1 for job in scored if job.get("priority") in {"P1", "P2", "P3"}
     )
