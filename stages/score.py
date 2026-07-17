@@ -20,6 +20,7 @@ import openai
 from openai import OpenAI
 
 from stages.eligibility import CandidateEligibilityPolicy
+from stages.qualification import qualify_job
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,8 @@ DESC_CHARS       = 600   # job description chars sent to AI
 COVER_DESC_CHARS = 1500
 
 SCORE_PROMPT = """\
-Score job fit. Candidate: Senior Backend+Blockchain Engineer, 6yrs, expert Golang+Solidity.
+Rank a job that already passed deterministic role, location, and compensation policy.
+Candidate: Senior Backend+Blockchain Engineer, 6yrs.
 Skills: {skills}
 Relevant experience: {evidence}
 
@@ -39,15 +41,13 @@ Location: {location_line}
 Eligibility: eligible ({eligibility_reason})
 Description: {description}
 
-Rules: 5=perfect(core skills match exactly) 4=strong(minor gap) 3=partial 2=weak 1=irrelevant
-Give 5 ONLY if job directly needs Golang OR Solidity/EVM/blockchain.
-Give 4 if strong overlap but 1-2 gaps.
-Rust IS one of the candidate's skills: a Rust backend/blockchain role is NEVER 1-2. Give it 4 if senior backend + web3/blockchain, else 3.
-Give 3 if partial (e.g. Python-only with some blockchain).
-Penalise: wrong stack(PHP/Java/Ruby/.NET/mobile/frontend/ML), management, sales, non-engineering.
+Role family: {role_family}
+Rules: 5=excellent evidence-backed fit, 4=strong with minor gaps, 3=worth reviewing, 2=weak, 1=irrelevant.
+The candidate can build backend systems in Go, Python, JavaScript, TypeScript, Node.js, and Rust,
+and blockchain systems with Solidity, EVM, Geth, P2P, indexers, DeFi, and rollups.
+Language-flexible SDE roles are valid. Judge transferable backend/system-design experience, not keyword identity alone.
 Eligibility policy: {eligibility_rules}
-The deterministic eligibility policy has already accepted this job. Do not reject it
-based only on an unstated location or by inventing an onsite/work-authorization requirement.
+Do not reconsider deterministic eligibility and do not invent location, salary, or authorization restrictions.
 
 Return ONLY this JSON: {{"score":<1-5>,"reason":"<max 15 words>"}}"""
 
@@ -318,11 +318,12 @@ def score_jobs(
         logger.info("[%d/%d] %s @ %s", i + 1, len(jobs), job["title"], job["company"])
 
         scoring_status = "llm" if use_llm else "heuristic"
+        qualification = qualify_job(job, profile)
+        eligibility = qualification.eligibility
         try:
-            eligibility = eligibility_policy.evaluate(job)
-            if not eligibility.eligible:
+            if not qualification.qualified:
                 score = 1
-                reason = f"Ineligible: {eligibility.reason}"[:150]
+                reason = f"Ineligible: {qualification.reason}"[:150]
             elif use_llm:
                 candidate_context = _candidate_context(profile, job)
                 prompt = SCORE_PROMPT.format(
@@ -336,6 +337,7 @@ def score_jobs(
                     company=job["company"],
                     location_line=_location_line(job),
                     eligibility_reason=eligibility.reason,
+                    role_family=qualification.role.family,
                     eligibility_rules=eligibility_policy.prompt_rules(),
                     description=job.get("description", "")[:DESC_CHARS],
                 )
@@ -363,12 +365,14 @@ def score_jobs(
         job["ai_score"]     = score
         job["match_reason"] = reason
         job["priority"]     = priority
-        job["lane"]         = _to_lane(priority)
-        job["eligibility_reason"] = eligibility.reason
+        job["lane"]         = qualification.lane if qualification.qualified and qualification.lane == "Review" else _to_lane(priority)
+        job["eligibility_reason"] = eligibility.reason if eligibility else qualification.reason
+        job["role_family"] = qualification.role.family
         job["confidence"]   = _confidence(priority, scoring_status)
         job["resume_variant"] = _resume_variant(job)
         job["cover_letter"] = ""
         job["scoring_status"] = scoring_status
+        job["model_version"] = _model() if use_llm else "heuristic-v2"
 
         logger.info("  %s (%d★) — %s", priority, score, reason[:70])
 

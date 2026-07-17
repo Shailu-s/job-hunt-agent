@@ -22,6 +22,7 @@ from dotenv import load_dotenv
 from stages.discover import discover_jobs
 from stages.discovery_run import DiscoveryRun
 from stages.liveness import check_alive
+from stages.inventory import annotate_inventory
 from stages.score import score_jobs
 from stages.identity import job_fingerprint
 from stages.sheets import get_existing_jobs, push_to_sheets
@@ -116,27 +117,27 @@ def _cleanup_old_artifacts(logger: logging.Logger, max_age_days: int = 14):
 
 
 def _apply_liveness(scored: list[dict], logger: logging.Logger, limit: int = 40) -> list[dict]:
-    sources = {"linkedin", "indeed"}
     checked = 0
-    dead_urls: set[str] = set()
-    for job in scored:
-        if checked >= limit:
-            break
+    inventory: list[dict] = []
+    for original in scored:
+        job = dict(original)
         if job.get("priority") not in {"P1", "P2", "P3"}:
+            inventory.append(job)
             continue
-        source = (job.get("source") or "").lower()
-        if source not in sources:
-            continue
-        checked += 1
-        if not check_alive(job):
-            dead_urls.add(job.get("url", ""))
-        if checked < limit:
-            time.sleep(0.5)
+        alive = True
+        if checked < limit and job.get("url"):
+            checked += 1
+            alive = check_alive(job)
+            if checked < limit:
+                time.sleep(0.15)
+        annotated = annotate_inventory(job, alive=alive)
+        inventory.append(annotated)
 
-    alive = [job for job in scored if job.get("url", "") not in dead_urls]
-    pushable = sum(1 for job in alive if job.get("priority") in {"P1", "P2", "P3"})
-    logger.info("Liveness: %d checked, %d dead, %d pushed", checked, len(dead_urls), pushable)
-    return alive
+    active = [job for job in inventory if job.get("inventory_action") != "archive"]
+    archived = len(inventory) - len(active)
+    pushable = sum(1 for job in active if job.get("priority") in {"P1", "P2", "P3"})
+    logger.info("Inventory: %d checked, %d archived, %d pushable", checked, archived, pushable)
+    return active
 
 
 def _assert_scoring_health(
@@ -303,6 +304,7 @@ def run(
 
     if not dry_run and not no_liveness:
         scored = _apply_liveness(scored, logger)
+        _persist_stage_artifacts(logger, "active_inventory", scored)
         p1   = [j for j in scored if j.get("priority") == "P1"]
         p2   = [j for j in scored if j.get("priority") == "P2"]
         p3   = [j for j in scored if j.get("priority") == "P3"]
