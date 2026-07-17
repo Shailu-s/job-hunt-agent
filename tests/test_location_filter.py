@@ -45,7 +45,7 @@ class LocationFilterTests(unittest.TestCase):
             "description": "Hybrid: 3 days a week in our Bangalore office.",
         })
         self.assertTrue(ok)
-        self.assertEqual(reason, "india_hybrid")
+        self.assertEqual(reason, "preferred_india_city")
 
     def test_foreign_hybrid_is_dropped(self):
         ok, reason = self.evaluate({
@@ -56,14 +56,14 @@ class LocationFilterTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(reason, "hybrid_outside_india")
 
-    def test_india_office_without_remote_is_dropped(self):
+    def test_preferred_india_office_with_senior_experience_is_kept(self):
         ok, reason = self.evaluate({
             "title": "Golang Developer",
-            "location": "Mumbai, India",
-            "description": "Join our Mumbai engineering team.",
+            "location": "Bengaluru, India",
+            "description": "Join our Bengaluru engineering team. Requires 5+ years experience.",
         })
-        self.assertFalse(ok)
-        self.assertTrue(reason.startswith("no_remote_signal"))
+        self.assertTrue(ok)
+        self.assertEqual(reason, "preferred_india_city")
 
     def test_fully_remote_anywhere_is_kept(self):
         ok, reason = self.evaluate({
@@ -89,7 +89,46 @@ class LocationFilterTests(unittest.TestCase):
             "description": "Tags: solidity, defi.",
         })
         self.assertTrue(ok)
-        self.assertEqual(reason, "location_unknown")
+        self.assertEqual(reason, "location_unknown_facts_unknown")
+
+    def test_preferred_city_disclosed_salary_below_30_lpa_is_dropped(self):
+        ok, reason = self.evaluate({
+            "title": "Senior Python Backend Engineer",
+            "location": "Pune, India",
+            "description": "5+ years experience. Compensation INR 25 LPA.",
+        })
+        self.assertFalse(ok)
+        self.assertEqual(reason, "india_salary_below_30_lpa")
+
+    def test_other_india_city_requires_explicit_50_lpa(self):
+        rejected, reason = self.evaluate({
+            "title": "Senior Go Engineer",
+            "location": "Mumbai, India",
+            "description": "6+ years building backend systems.",
+        })
+        accepted, accepted_reason = self.evaluate({
+            "title": "Senior Go Engineer",
+            "location": "Mumbai, India",
+            "description": "6+ years. INR 55 LPA.",
+        })
+        self.assertFalse(rejected)
+        self.assertEqual(reason, "other_india_city_requires_50_lpa")
+        self.assertTrue(accepted)
+        self.assertEqual(accepted_reason, "other_india_city_50_lpa")
+
+    def test_foreign_remote_disclosed_salary_floor_is_50k_usd(self):
+        low, low_reason = self.evaluate({
+            "title": "Backend Engineer", "location": "Remote Worldwide",
+            "description": "5+ years. USD 45k annual.",
+        })
+        high, high_reason = self.evaluate({
+            "title": "Backend Engineer", "location": "Remote Worldwide",
+            "description": "5+ years. USD 70k annual.",
+        })
+        self.assertFalse(low)
+        self.assertEqual(low_reason, "foreign_salary_below_50k_usd")
+        self.assertTrue(high)
+        self.assertEqual(high_reason, "foreign_remote_compensation")
 
 
 if __name__ == "__main__":

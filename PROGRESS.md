@@ -366,8 +366,8 @@ this plan.
 | ID | Deliverable | Status | Acceptance check |
 |---|---|---|---|
 | C0 | Freeze a labeled coverage/precision benchmark | Complete | July 17 policy boundaries, India/global remote cases, and known false positives are committed as fixtures |
-| C1 | Introduce normalized eligibility facts | Planned | City, work arrangement, remote geography, employment type, experience range, salary/currency/period, normalized compensation, and evidence provenance are represented independently |
-| C2 | Implement the finalized geography/compensation policy | Planned | Preferred-city office roles pass; other-city and disclosed-pay floors behave exactly as documented; uncertain roles route to `Review` |
+| C1 | Introduce normalized eligibility facts | Complete | City, work arrangement, remote geography, employment type, experience range, salary/currency/period, normalized compensation, and evidence provenance are represented independently |
+| C2 | Implement the finalized geography/compensation policy | Complete | Preferred-city office roles pass; other-city and disclosed-pay floors behave exactly as documented; uncertain roles route to `Review` |
 | C3 | Replace narrow relevance rules with a role taxonomy | Planned | All included role families pass fixtures and every excluded family fails; `L2/L3` networking cannot impersonate blockchain L2 |
 | C4 | Expand the search-query matrix | Planned | Backend-language, flexible SDE, seniority, blockchain-specialist, full-stack, software-SRE, and software-security query families have bounded, traceable queries |
 | C5 | Add India first-party employer coverage | Planned | Target boards for major product and engineering employers are live-validated and report fetched/fresh/eligible counts independently |

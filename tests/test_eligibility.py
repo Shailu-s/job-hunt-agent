@@ -22,7 +22,7 @@ class CandidateEligibilityPolicyTests(unittest.TestCase):
         rules = CandidateEligibilityPolicy().prompt_rules()
 
         self.assertIn("Hybrid roles within India are eligible", rules)
-        self.assertIn("Onsite-only roles are not eligible", rules)
+        self.assertIn("Onsite and office roles in Bengaluru, Hyderabad, and Pune are eligible", rules)
 
 
 if __name__ == "__main__":

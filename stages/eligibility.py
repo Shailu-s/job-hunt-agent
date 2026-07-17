@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 import re
 
+from stages.job_facts import JobFacts, PREFERRED_INDIA_CITIES, extract_job_facts
+
 
 _REMOTE_TERMS = (
     "remote", "work from home", "wfh", "anywhere", "fully remote",
@@ -36,6 +38,8 @@ _RESTRICTED_REMOTE_RE = tuple(re.compile(pattern, re.IGNORECASE) for pattern in 
 class EligibilityDecision:
     eligible: bool
     reason: str
+    lane: str = "Apply now"
+    facts: JobFacts | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +67,7 @@ class CandidateEligibilityPolicy:
 
     def evaluate(self, job: dict) -> EligibilityDecision:
         """Return one explainable eligibility decision for a normalized job."""
+        facts = extract_job_facts(job)
         location = (job.get("location") or "").lower().strip()
         title = (job.get("title") or "").lower()
         description = (job.get("description") or "")[:1200].lower()
@@ -74,8 +79,39 @@ class CandidateEligibilityPolicy:
             match = pattern.search(text)
             if match:
                 return EligibilityDecision(
-                    False, f"restricted_remote:{match.group(0)[:30]}"
+                    False, f"restricted_remote:{match.group(0)[:30]}", facts=facts
                 )
+
+        if facts.remote_scope == "restricted":
+            return EligibilityDecision(False, "restricted_remote", facts=facts)
+
+        def compensation_decision(scope: str) -> EligibilityDecision:
+            if facts.salary_min_annual is not None:
+                if scope.startswith("foreign"):
+                    if facts.salary_currency != "USD" or facts.salary_min_annual < 50_000:
+                        return EligibilityDecision(False, "foreign_salary_below_50k_usd", facts=facts)
+                elif facts.salary_currency == "INR" and facts.salary_min_annual < 3_000_000:
+                    return EligibilityDecision(False, "india_salary_below_30_lpa", facts=facts)
+            if facts.salary_min_annual is not None:
+                return EligibilityDecision(True, f"{scope}_compensation", facts=facts)
+            if facts.experience_min_years is not None:
+                if facts.experience_min_years > 3:
+                    return EligibilityDecision(True, f"{scope}_experienced", facts=facts)
+                return EligibilityDecision(False, "junior_without_disclosed_compensation", facts=facts)
+            return EligibilityDecision(True, f"{scope}_facts_unknown", lane="Review", facts=facts)
+
+        is_preferred_city = facts.city in PREFERRED_INDIA_CITIES
+        if is_india and facts.work_arrangement in {"office", "onsite", "hybrid"}:
+            if facts.work_arrangement == "hybrid" and not self.allow_india_hybrid:
+                return EligibilityDecision(False, "india_hybrid_disabled", facts=facts)
+            if is_preferred_city:
+                decision = compensation_decision("preferred_india_city")
+                if decision.eligible and decision.reason.startswith("preferred_india_city_"):
+                    return EligibilityDecision(True, "preferred_india_city", decision.lane, facts)
+                return decision
+            if facts.salary_currency == "INR" and (facts.salary_min_annual or 0) >= 5_000_000:
+                return EligibilityDecision(True, "other_india_city_50_lpa", facts=facts)
+            return EligibilityDecision(False, "other_india_city_requires_50_lpa", facts=facts)
 
         is_hybrid = any(term in text for term in _HYBRID_TERMS)
         if is_hybrid and not is_fully_remote:
@@ -96,13 +132,15 @@ class CandidateEligibilityPolicy:
         )
         if has_remote_signal:
             if is_india and self.allow_india_remote:
-                return EligibilityDecision(True, "india_remote")
+                decision = compensation_decision("india_remote")
+                return decision
             if self.allow_worldwide_remote:
-                return EligibilityDecision(True, "remote")
+                return compensation_decision("foreign_remote")
             return EligibilityDecision(False, "remote_disabled")
 
         if not location and self.keep_unknown_remote_board_locations:
-            return EligibilityDecision(True, "location_unknown")
+            decision = compensation_decision("location_unknown")
+            return EligibilityDecision(decision.eligible, decision.reason, "Review", facts)
 
         return EligibilityDecision(False, f"no_remote_signal:{location[:40]}")
 
@@ -113,7 +151,9 @@ class CandidateEligibilityPolicy:
             "Worldwide remote roles workable from India are eligible.",
             "Remote roles within India are eligible.",
             "Roles requiring foreign work authorization, citizenship, or residency are not eligible.",
-            "Onsite-only roles are not eligible.",
+            "Onsite and office roles in Bengaluru, Hyderabad, and Pune are eligible.",
+            "Other India cities require explicitly disclosed compensation of at least INR 50 LPA.",
+            "Disclosed India compensation below INR 30 LPA and foreign compensation below USD 50,000 are ineligible.",
         ]
         if self.allow_india_hybrid:
             rules.append("Hybrid roles within India are eligible.")

@@ -207,6 +207,10 @@ def location_filter(
     kept, dropped = [], []
     for job in jobs:
         decision = policy.evaluate(job)
+        job["eligibility_reason"] = decision.reason
+        job["policy_lane"] = decision.lane
+        if decision.facts:
+            job.update(decision.facts.to_record())
         (kept if decision.eligible else dropped).append(
             job if decision.eligible
             else (job["title"], job.get("location", ""), decision.reason)
