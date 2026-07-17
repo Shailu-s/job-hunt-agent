@@ -26,6 +26,11 @@ class RelevanceFilterTests(unittest.TestCase):
             ("Architect - Cloud Technologies", "Blockchain customer platform.", "excluded"),
             ("Senior Software Engineer, ML Compiler", "Build compiler frameworks.", "excluded"),
             ("Service Delivery Engineer, SRE", "Go services and operational delivery.", "excluded"),
+            ("Staff Software Engineer, Front End", "Build React experiences.", "excluded"),
+            ("MTS 1, Software Engineer(FE)", "Develop browser interfaces.", "excluded"),
+            ("Javascript Developer", "Build browser experiences.", "excluded"),
+            ("Javascript Developer", "Build Node.js backend APIs.", "backend"),
+            ("Platform Engineer - Openshift / Kubernetes + Golang", "Operate clusters.", "excluded"),
         ]
 
         for title, description, expected in cases:

@@ -441,3 +441,7 @@ this plan.
   their AI fit score, P1 requires direct stack/domain evidence, and cover letters
   are generated only for P1 `Apply now` jobs. Artifact resume avoids rescraping
   after an interrupted scoring run.
+- A second pre-write review caught spaced/abbreviated frontend titles, plain
+  JavaScript roles without backend evidence, and OpenShift/Kubernetes platform
+  operations. Added regression cases and made artifact resume reapply the latest
+  deterministic filters before scoring.

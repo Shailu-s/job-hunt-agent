@@ -19,7 +19,8 @@ from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 
-from stages.discover import discover_jobs
+from stages.discover import discover_jobs, location_filter, prefilter_jobs
+from stages.eligibility import CandidateEligibilityPolicy
 from stages.discovery_run import DiscoveryRun
 from stages.liveness import check_alive
 from stages.inventory import annotate_inventory
@@ -221,6 +222,8 @@ def run(
     if discovery_artifact:
         with open(discovery_artifact) as artifact_file:
             jobs = json.load(artifact_file)
+        jobs = location_filter(jobs, CandidateEligibilityPolicy.from_profile(profile))
+        jobs = prefilter_jobs(jobs)
         discovery_run = DiscoveryRun(
             raw=tuple(dict(job) for job in jobs),
             deduped=tuple(dict(job) for job in jobs),

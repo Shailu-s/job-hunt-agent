@@ -28,7 +28,7 @@ _MANAGEMENT_TITLE = re.compile(
     re.IGNORECASE,
 )
 _EXCLUDED_TECH_TITLE = re.compile(
-    r"\b(devops|cloud (?:engineer|architect|platforms?|migration|infrastructure)|architect\s*[-–:]?\s*cloud|data engineer|data scientist|big data|machine learning|ml\b|ai(?:/ml)?\b|llm\b|frontend|front-end|mobile|android|ios|flutter|react native|firmware|embedded|engineer in test|sdet|test automation|production engineer|service delivery)\b|\bsde\s*1\s*[-–:]\s*data\b",
+    r"\b(devops|cloud (?:engineer|architect|platforms?|migration|infrastructure)|architect\s*[-–:]?\s*cloud|data engineer|data scientist|big data|machine learning|ml\b|ai(?:/ml)?\b|llm\b|front[ -]?end|fe\b|mobile|android|ios|flutter|react native|firmware|embedded|engineer in test|sdet|test automation|production engineer|service delivery|openshift|kubernetes|terraform)\b|\bsde\s*1\s*[-–:]\s*data\b",
     re.IGNORECASE,
 )
 _BLOCKCHAIN = re.compile(
@@ -95,6 +95,11 @@ def classify_role(job: dict) -> RoleDecision:
         if _SPECIALIST_LANGUAGE_TITLE.search(title):
             return RoleDecision(False, "excluded", "excluded_language_specialist")
         return RoleDecision(True, "backend", "backend_engineering")
+
+    if re.search(r"\b(javascript|typescript)\b", title, re.IGNORECASE) and not (
+        _BACKEND.search(description) or re.search(r"\bnode(?:\.js|js)?\b", text, re.IGNORECASE)
+    ):
+        return RoleDecision(False, "excluded", "javascript_without_backend_evidence")
 
     if _SOFTWARE_TITLE.search(title):
         return RoleDecision(True, "software_engineering", "language_flexible_software_role")
