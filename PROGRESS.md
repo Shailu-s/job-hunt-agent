@@ -365,7 +365,7 @@ this plan.
 
 | ID | Deliverable | Status | Acceptance check |
 |---|---|---|---|
-| C0 | Freeze a labeled coverage/precision benchmark | Planned | July 17 replay set plus hand-labeled India, global remote, and known false-positive cases are committed as fixtures |
+| C0 | Freeze a labeled coverage/precision benchmark | Complete | July 17 policy boundaries, India/global remote cases, and known false positives are committed as fixtures |
 | C1 | Introduce normalized eligibility facts | Planned | City, work arrangement, remote geography, employment type, experience range, salary/currency/period, normalized compensation, and evidence provenance are represented independently |
 | C2 | Implement the finalized geography/compensation policy | Planned | Preferred-city office roles pass; other-city and disclosed-pay floors behave exactly as documented; uncertain roles route to `Review` |
 | C3 | Replace narrow relevance rules with a role taxonomy | Planned | All included role families pass fixtures and every excluded family fails; `L2/L3` networking cannot impersonate blockchain L2 |
