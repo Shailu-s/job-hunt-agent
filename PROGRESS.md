@@ -445,3 +445,12 @@ this plan.
   JavaScript roles without backend evidence, and OpenShift/Kubernetes platform
   operations. Added regression cases and made artifact resume reapply the latest
   deterministic filters before scoring.
+- Final production artifact run revalidated 110 jobs, removed five newly covered
+  noise titles, skipped 11 Sheet duplicates, and scored 99 jobs with zero API
+  errors. Liveness withheld four dead listings and 94 new rows were appended.
+- The Sheet upgraded additively from 18 to 41 columns. Inventory checked 25 old
+  unapplied rows and moved all 25 closed/expired listings to `Archive`.
+- Read-only post-write verification: 208 active Sheet rows, 41 columns, 323 total
+  archived rows, 29 `Apply now`, 85 `Review`, and 94 legacy `To Apply` rows.
+- Final verification: 63 tests pass, Python compilation passes, and all C0–C11
+  deliverables are complete.
