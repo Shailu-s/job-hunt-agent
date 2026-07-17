@@ -435,3 +435,9 @@ this plan.
   variants.
 - The first live write is permitted only after this shadow checkpoint; scheduled
   runs will use the same tested policy and append-only Sheet migration.
+- First production attempt was stopped before Sheet writes after live scoring
+  showed generic fact-missing jobs being over-promoted to P1. Added a tested
+  calibration guard: uncertain-policy jobs remain P3/`Review` while preserving
+  their AI fit score, P1 requires direct stack/domain evidence, and cover letters
+  are generated only for P1 `Apply now` jobs. Artifact resume avoids rescraping
+  after an interrupted scoring run.

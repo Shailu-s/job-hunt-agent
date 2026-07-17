@@ -141,6 +141,17 @@ def _to_lane(priority: str) -> str:
     return "Skip"
 
 
+def _has_direct_fit_evidence(job: dict) -> bool:
+    text = f"{job.get('title', '')} {job.get('description', '')}".lower()
+    signals = (
+        "golang", "go backend", "python", "node.js", "nodejs", "typescript",
+        "javascript", "rust", "solidity", "blockchain", "smart contract",
+        "evm", "ethereum", "geth", "defi", "rollup", "distributed systems",
+        "p2p", "libp2p", "grpc", "postgresql",
+    )
+    return any(signal in text for signal in signals)
+
+
 def _confidence(priority: str, scoring_status: str) -> str:
     if scoring_status == "fallback":
         return "Low"
@@ -351,6 +362,12 @@ def score_jobs(
             scoring_status = "fallback"
 
         priority = _to_priority(score)
+        if qualification.qualified and qualification.lane == "Review":
+            priority = "P3"
+            reason = f"Review facts missing; AI fit {score}/5: {reason}"[:150]
+        elif priority == "P1" and not _has_direct_fit_evidence(job):
+            priority = "P2"
+            reason = f"Strong transferable fit; direct stack evidence limited: {reason}"[:150]
 
         # Demote stale jobs (older than 60 days) by one priority level
         priority = _apply_staleness(job, priority)
@@ -370,7 +387,7 @@ def score_jobs(
         logger.info("  %s (%d★) — %s", priority, score, reason[:70])
 
         # Generate cover letter for P1 jobs only (5★) — cost saving
-        if use_llm and priority == "P1":
+        if use_llm and priority == "P1" and job["lane"] == "Apply now":
             logger.info("  Generating cover letter...")
             job["cover_letter"] = _generate_cover_letter(client, job, profile)
             if job["cover_letter"]:

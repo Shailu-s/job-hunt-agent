@@ -31,6 +31,34 @@ class ScoreResilienceTests(unittest.TestCase):
         self.assertEqual(scored[0]["confidence"], "Low")
         self.assertIn("LLM unavailable", scored[0]["match_reason"])
 
+    @patch("stages.score._generate_cover_letter")
+    @patch("stages.score._chat", return_value='{"score":5,"reason":"Excellent fit"}')
+    def test_unknown_facts_are_p3_review_and_do_not_generate_cover_letter(
+        self, _chat, cover_letter
+    ):
+        scored = score_jobs([{
+            "title": "Backend Engineer", "company": "Example",
+            "description": "Build TypeScript APIs.", "location": "Remote Worldwide",
+            "source": "fixture", "date_posted": "2026-07-15",
+        }], self.profile, api_key="test", use_llm=True)
+
+        self.assertEqual(scored[0]["ai_score"], 5)
+        self.assertEqual(scored[0]["priority"], "P3")
+        self.assertEqual(scored[0]["lane"], "Review")
+        cover_letter.assert_not_called()
+
+    @patch("stages.score._chat", return_value='{"score":5,"reason":"Excellent fit"}')
+    def test_generic_language_flexible_role_cannot_be_p1_without_direct_evidence(self, _chat):
+        scored = score_jobs([{
+            "title": "Senior Software Engineer", "company": "Example",
+            "description": "5+ years building large-scale products.",
+            "location": "Bengaluru, India", "source": "fixture",
+            "date_posted": "2026-07-15",
+        }], self.profile, api_key="test", use_llm=True)
+
+        self.assertEqual(scored[0]["priority"], "P2")
+        self.assertEqual(scored[0]["lane"], "Apply now")
+
 
 if __name__ == "__main__":
     unittest.main()

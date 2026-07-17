@@ -193,6 +193,7 @@ def run(
     no_llm: bool = False,
     offline_test_data: bool = False,
     no_liveness: bool = False,
+    discovery_artifact: str | None = None,
 ):
     load_dotenv()
     setup_logging()
@@ -217,7 +218,21 @@ def run(
     # Stage 1: Discover
     # ------------------------------------------------------------------
     logger.info("\n--- Stage 1: DISCOVER ---")
-    if offline_test_data:
+    if discovery_artifact:
+        with open(discovery_artifact) as artifact_file:
+            jobs = json.load(artifact_file)
+        discovery_run = DiscoveryRun(
+            raw=tuple(dict(job) for job in jobs),
+            deduped=tuple(dict(job) for job in jobs),
+            eligible=tuple(dict(job) for job in jobs),
+            filtered=tuple(dict(job) for job in jobs),
+            source_summary={"artifact": {
+                "fetched": len(jobs), "kept_after_age": len(jobs), "errors": 0,
+                "healthy": True, "duration_seconds": 0,
+            }},
+        )
+        logger.info("[ARTIFACT] Loaded %d previously discovered jobs", len(jobs))
+    elif offline_test_data:
         jobs = load_offline_test_jobs()
         discovery_run = DiscoveryRun(
             raw=tuple(dict(job) for job in jobs),
@@ -364,12 +379,15 @@ def main():
                         help="Skip scraping and use local sample jobs for smoke testing")
     parser.add_argument("--no-liveness", action="store_true",
                         help="Skip expired-listing checks before pushing to Sheets")
+    parser.add_argument("--discovery-artifact",
+                        help="Resume from a discovered_jobs_filtered JSON artifact")
     args = parser.parse_args()
     run(
         dry_run=args.dry_run,
         no_llm=args.no_llm,
         offline_test_data=args.offline_test_data,
         no_liveness=args.no_liveness,
+        discovery_artifact=args.discovery_artifact,
     )
 
 
