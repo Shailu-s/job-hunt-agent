@@ -1,93 +1,71 @@
-searches:
-  # --- blockchain / web3 ---
-  - term: "blockchain developer"
-    locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
-      - { location: "India", country_indeed: "India", is_remote: false }
-    sites: [linkedin, indeed]
-    hours_old: 48
-    results_per_site: 15
+searches: []
 
-  - term: "golang backend engineer"
-    locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
-      - { location: "India", country_indeed: "India", is_remote: false }
-    sites: [linkedin, indeed]
-    hours_old: 48
-    results_per_site: 15
-
-  - term: "smart contract developer"
-    locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
-      - { location: "India", country_indeed: "India", is_remote: false }
-    sites: [linkedin, indeed]
-    hours_old: 48
-    results_per_site: 10
-
-  - term: "solidity engineer"
-    locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
-      - { location: "India", country_indeed: "India", is_remote: false }
-    sites: [linkedin, indeed]
-    hours_old: 48
-    results_per_site: 10
-
-  - term: "DeFi engineer"
-    locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
-      - { location: "India", country_indeed: "India", is_remote: false }
-    sites: [linkedin, indeed]
-    hours_old: 48
-    results_per_site: 10
-
-  - term: "protocol engineer"
-    locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
-      - { location: "India", country_indeed: "India", is_remote: false }
-    sites: [linkedin, indeed]
-    hours_old: 48
-    results_per_site: 10
-
-  # --- high-value backend / infrastructure expansion ---
-  - term: "senior backend engineer golang"
-    locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
-      - { location: "India", country_indeed: "India", is_remote: false }
-    sites: [linkedin, indeed]
-    hours_old: 48
-    results_per_site: 10
-
-  - term: "distributed systems engineer golang"
-    locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
-      - { location: "India", country_indeed: "India", is_remote: false }
-    sites: [linkedin, indeed]
+# Compact query families expand to concrete searches with query_id provenance.
+# Low per-query limits keep the broader matrix within the daily runtime budget.
+search_matrix:
+  - family: backend-language
+    terms:
+      - golang backend engineer
+      - python backend engineer
+      - node.js backend engineer
+      - typescript backend engineer
+      - javascript backend engineer
+      - rust backend engineer
+      - backend API engineer
+      - backend microservices engineer
+      - distributed systems engineer golang
+      - database software engineer golang
+    locations: &locations
+      - { location: "Remote", country_indeed: "USA", sites: [linkedin, indeed, google], is_remote: true }
+      - { location: "India", country_indeed: "India", sites: [linkedin, indeed, google], is_remote: false }
     hours_old: 72
-    results_per_site: 10
+    results_per_site: 8
 
-  - term: "blockchain infrastructure engineer"
-    locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
-      - { location: "India", country_indeed: "India", is_remote: false }
-    sites: [linkedin, indeed]
+  - family: flexible-sde
+    terms:
+      - software development engineer
+      - SDE 1
+      - SDE 2
+      - SDE 3
+      - senior software engineer backend
+      - staff software engineer backend
+      - product engineer backend
+      - platform software engineer golang
+      - full stack engineer node.js backend
+    locations: *locations
     hours_old: 72
-    results_per_site: 10
+    results_per_site: 8
 
-  - term: "L2 rollup engineer"
-    locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
-      - { location: "India", country_indeed: "India", is_remote: false }
-    sites: [linkedin, indeed]
-    hours_old: 72
-    results_per_site: 10
+  - family: blockchain
+    terms:
+      - blockchain developer
+      - blockchain backend engineer
+      - solidity engineer
+      - smart contract developer
+      - protocol engineer blockchain
+      - EVM engineer
+      - Ethereum Geth engineer
+      - L2 rollup engineer
+      - DeFi engineer
+      - web3 backend engineer
+      - P2P blockchain engineer
+      - blockchain indexer engineer
+      - MEV engineer
+      - smart contract security engineer
+      - blockchain security engineer
+    locations: *locations
+    hours_old: 168
+    results_per_site: 8
 
-  - term: "EVM engineer"
-    locations:
-      - { location: "USA", country_indeed: "USA", sites: [linkedin, indeed, google] }
-      - { location: "India", country_indeed: "India", is_remote: false }
-    sites: [linkedin, indeed]
+  - family: software-adjacent
+    terms:
+      - site reliability engineer golang distributed systems
+      - site reliability engineer rust software
+      - application security engineer golang
+      - protocol security engineer solidity
+    locations: *locations
     hours_old: 72
-    results_per_site: 10
+    results_per_site: 6
 
 # remoteok tags (free public API, no key needed)
 remoteok_tags:

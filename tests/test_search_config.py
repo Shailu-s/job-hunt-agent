@@ -2,6 +2,8 @@ import unittest
 
 import yaml
 
+from stages.search_matrix import expand_searches
+
 
 class SearchConfigTests(unittest.TestCase):
     @classmethod
@@ -10,18 +12,22 @@ class SearchConfigTests(unittest.TestCase):
             cls.config = yaml.safe_load(f)
 
     def test_high_value_search_terms_are_configured(self):
-        terms = {search["term"].lower() for search in self.config["searches"]}
+        searches = expand_searches(self.config)
+        terms = {search["term"].lower() for search in searches}
 
-        self.assertIn("senior backend engineer golang", terms)
         self.assertIn("distributed systems engineer golang", terms)
-        self.assertIn("blockchain infrastructure engineer", terms)
         self.assertIn("l2 rollup engineer", terms)
         self.assertIn("evm engineer", terms)
+        self.assertIn("python backend engineer", terms)
+        self.assertIn("node.js backend engineer", terms)
+        self.assertIn("sde 2", terms)
+        self.assertGreaterEqual(len(terms), 35)
+        self.assertTrue(all(search.get("query_id") for search in searches))
 
     def test_india_searches_allow_hybrid_results_into_pipeline(self):
         india_locations = [
             location
-            for search in self.config["searches"]
+            for search in expand_searches(self.config)
             for location in search["locations"]
             if location["location"] == "India"
         ]

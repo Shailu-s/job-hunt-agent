@@ -36,6 +36,7 @@ from stages.discovery_run import DiscoveryRun
 from stages.identity import job_fingerprint
 from stages.job import normalize_job as _normalize_job, snapshot_jobs
 from stages.roles import classify_role
+from stages.search_matrix import expand_searches
 
 logger = logging.getLogger(__name__)
 
@@ -221,8 +222,10 @@ def scrape_jobspy(searches_path: str = "config/searches.yaml", return_errors: bo
 
     all_jobs: list[dict] = []
     errors = 0
-    for search in config.get("searches", []):
+    for search in expand_searches(config):
         term = search["term"]
+        query_family = search.get("family", "legacy")
+        query_id = search.get("query_id", term)
         default_sites = search.get("sites", ["linkedin", "indeed"])
         hours_old = search.get("hours_old", 48)
         results_wanted = search.get("results_per_site", 15)
@@ -254,8 +257,7 @@ def scrape_jobspy(searches_path: str = "config/searches.yaml", return_errors: bo
                 )
                 before = len(all_jobs)
                 for _, row in df.iterrows():
-                    all_jobs.append(
-                        _normalize_job(
+                    job = _normalize_job(
                             title=row.get("title"),
                             company=row.get("company"),
                             url=row.get("job_url"),
@@ -265,7 +267,10 @@ def scrape_jobspy(searches_path: str = "config/searches.yaml", return_errors: bo
                             location=row.get("location", ""),
                             is_remote=row.get("is_remote"),
                         )
-                    )
+                    job["search_query"] = term
+                    job["query_family"] = query_family
+                    job["query_id"] = query_id
+                    all_jobs.append(job)
                 logger.info(
                     "JobSpy: +%d for '%s' / %s",
                     len(all_jobs) - before, term, location,
