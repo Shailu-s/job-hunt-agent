@@ -1,6 +1,6 @@
 # Job Hunt Agent Improvement Progress
 
-Last updated: 2026-07-15
+Last updated: 2026-07-17
 
 ## Objective
 
@@ -279,3 +279,135 @@ within India, and hybrid roles within India.
 
 - `c5bae13` — Add application workflow and resume variants.
 - Full verification after commit: 38 tests passed; Python compilation passed.
+
+## 2026-07-17 Coverage Diagnosis
+
+No pipeline behavior was changed during this diagnosis.
+
+- The July 17 run fetched 1,566 listings, retained 715 fresh listings, deduped
+  them to 515, accepted 206 by location, retained only 23 by relevance, found
+  four not already in the Sheet, and pushed three.
+- The primary India coverage defect is deterministic: 81 India listings were
+  rejected because an ordinary office location had no remote/hybrid keyword.
+  This prevents Bengaluru, Hyderabad, and Pune office roles from reaching the
+  relevance model.
+- The relevance vocabulary is overly centered on Go and blockchain. Of 206
+  location-eligible listings, 183 were removed before AI scoring: 111 for no
+  recognized signal and 72 by the blocklist.
+- Search acquisition is missing broad, language-flexible SDE titles and major
+  India employers' first-party career pages. The existing seven direct ATS
+  boards are mainly Web3 companies.
+- Cross-day Sheet deduplication correctly reduces repeated listings, so daily
+  additions should not be treated as the only health measure. Active inventory,
+  newly discovered jobs, source coverage, and eligible funnel counts are all
+  required.
+- Current false positives include networking `L2/L3`, trading, client operations,
+  and US-only roles with misleading remote flags. These need explicit regression
+  cases before search volume is expanded.
+- Upgrading the model alone cannot solve the coverage problem because 492 of the
+  515 deduped listings never reached scoring on July 17.
+
+## Finalized Search Policy
+
+### Role scope
+
+- Include backend roles using Go, Python, JavaScript, TypeScript, Node.js, or
+  Rust, plus language-flexible Software Engineer and SDE roles.
+- Include SDE I, SDE II, SDE III, Senior, Staff, and Principal levels when the
+  job otherwise fits. Junior roles are eligible only when disclosed compensation
+  clears the applicable floor.
+- Include full-stack roles with meaningful backend work in an accepted language;
+  exclude pure frontend and mobile roles.
+- Include Solidity, smart-contract, protocol, EVM, Ethereum/Geth, blockchain
+  backend, L2/rollup, DeFi, Web3, P2P, distributed-systems, indexer, MEV, SDK,
+  and blockchain developer-tooling roles.
+- Include software-heavy SRE roles requiring Go, Python, or Rust and substantial
+  distributed-systems development. Exclude operations-heavy SRE and DevOps.
+- Include software-heavy application, smart-contract, protocol, and blockchain
+  security engineering. Exclude SOC, compliance, network security, cloud
+  security, and DevSecOps.
+- Exclude specialist roles centered on Java, Kotlin, Scala, C#, PHP, Ruby, or
+  C++, while retaining language-flexible SDE roles that mention them incidentally.
+- Exclude cloud, data engineering, AI/LLM, pure infrastructure administration,
+  management, sales, operations, and non-engineering roles.
+
+### Geography and compensation
+
+- Bengaluru, Hyderabad, and Pune: accept onsite, hybrid, or remote roles. If
+  compensation is disclosed, require at least INR 30 LPA. If undisclosed,
+  accept roles requiring more than three years of experience; technically
+  relevant roles with both experience and salary missing go to `Review`.
+- Other India cities: accept only when disclosed compensation is at least INR
+  50 LPA.
+- Foreign roles: require that the role can be performed remotely from India. If
+  compensation is disclosed, require at least USD 50,000 annualized. If
+  undisclosed, accept roles requiring more than three years of experience;
+  technically relevant roles with both fields missing go to `Review`.
+- Contract, freelance, and night-shift roles are permitted. Normalize hourly,
+  monthly, and contract compensation to an annual comparison value without
+  hiding the original terms.
+
+### Freshness and publication
+
+- Search published jobs only. Recruiter outreach and inbound-generation work are
+  explicitly deferred.
+- First-party company and ATS listings may be discovered up to 90 days old when
+  the application endpoint remains live. Recheck them daily and archive them as
+  soon as the application closes.
+- Aggregator-only listings without a verifiable first-party application page may
+  be at most 14 days old.
+
+## Executable Plan
+
+Each item is an independently testable checkpoint and should be committed after
+its acceptance checks pass. Implementation begins only after owner approval of
+this plan.
+
+| ID | Deliverable | Status | Acceptance check |
+|---|---|---|---|
+| C0 | Freeze a labeled coverage/precision benchmark | Planned | July 17 replay set plus hand-labeled India, global remote, and known false-positive cases are committed as fixtures |
+| C1 | Introduce normalized eligibility facts | Planned | City, work arrangement, remote geography, employment type, experience range, salary/currency/period, normalized compensation, and evidence provenance are represented independently |
+| C2 | Implement the finalized geography/compensation policy | Planned | Preferred-city office roles pass; other-city and disclosed-pay floors behave exactly as documented; uncertain roles route to `Review` |
+| C3 | Replace narrow relevance rules with a role taxonomy | Planned | All included role families pass fixtures and every excluded family fails; `L2/L3` networking cannot impersonate blockchain L2 |
+| C4 | Expand the search-query matrix | Planned | Backend-language, flexible SDE, seniority, blockchain-specialist, full-stack, software-SRE, and software-security query families have bounded, traceable queries |
+| C5 | Add India first-party employer coverage | Planned | Target boards for major product and engineering employers are live-validated and report fetched/fresh/eligible counts independently |
+| C6 | Add global remote and published Web3 recruiter feeds | Planned | Remotive, We Work Remotely, Arbeitnow, Jobicy, Plexus, RecruitBlock, and Proof of Talent are evaluated; compliant stable sources are integrated with provenance |
+| C7 | Add first-party liveness and active-inventory tracking | Planned | Live ATS jobs up to 90 days remain searchable, aggregator-only jobs expire at 14 days, closed applications are archived, and last-checked time is visible |
+| C8 | Separate hard policy from AI classification/ranking | Planned | Explicit location/pay exclusions remain deterministic; AI extracts ambiguous facts and ranks only eligible or uncertain roles |
+| C9 | Benchmark current and newer OpenAI models | Planned | A fixed labeled set compares precision, recall, cost, and latency; the smallest model meeting agreed quality thresholds is selected |
+| C10 | Extend the Sheet for auditability | Planned | Sheet records lane, normalized role family, source/query, city, arrangement, compensation, experience, age, last checked, liveness, and decision reasons without rewriting manual fields |
+| C11 | Shadow-run, tune, and roll out | Planned | Replay improves relevant India recall without admitted excluded roles; live shadow run is reviewed before Sheet writes are enabled |
+
+### Planned commit sequence
+
+1. `Add job coverage benchmark fixtures` (C0)
+2. `Model normalized job eligibility facts` (C1)
+3. `Apply India and foreign compensation policy` (C2)
+4. `Expand role taxonomy and relevance tests` (C3)
+5. `Broaden traceable job search queries` (C4)
+6. `Add first-party India career sources` (C5)
+7. `Add global remote and Web3 published sources` (C6)
+8. `Track job liveness and active inventory` (C7)
+9. `Separate AI ranking from hard eligibility` (C8)
+10. `Benchmark and select scoring models` (C9)
+11. `Expose search decisions in the Sheet` (C10)
+12. `Validate expanded search in shadow mode` (C11)
+
+### Rollout gates
+
+- Do not optimize for a fixed number of daily Sheet rows. Report new jobs and
+  the complete active inventory separately.
+- No known hard-excluded fixture may enter `Apply now` or `Review`.
+- Every rejection must expose a machine-readable reason and the evidence used.
+- Source failures must not be reported as zero available jobs.
+- Search expansion remains in shadow mode until a reviewed sample demonstrates
+  materially higher India and global-remote recall with acceptable precision.
+- Existing manually managed Sheet fields and user-owned local files remain
+  untouched throughout migration.
+
+## Deferred
+
+- Recruiter outreach, LinkedIn inbound generation, and direct messaging are a
+  separate future project. This plan consumes only published job listings.
+- BNB Chain/Getro API access remains intentionally out of scope; underlying
+  company ATS listings and other published sources provide the supported path.
