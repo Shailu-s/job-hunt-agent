@@ -374,7 +374,7 @@ this plan.
 | C6 | Add global remote and published Web3 recruiter feeds | Complete | Remotive, We Work Remotely, Arbeitnow, Jobicy, Plexus, RecruitBlock, and Proof of Talent adapters preserve source and application provenance |
 | C7 | Add first-party liveness and active-inventory tracking | In progress | 90/14-day lifecycle, liveness annotation, timestamps, and active artifacts are complete; physical Sheet archiving lands with C10 |
 | C8 | Separate hard policy from AI classification/ranking | Complete | Role/location/pay exclusions are deterministic and AI receives only qualified or uncertain roles for ranking |
-| C9 | Benchmark current and newer OpenAI models | Planned | A fixed labeled set compares precision, recall, cost, and latency; the smallest model meeting agreed quality thresholds is selected |
+| C9 | Benchmark current and newer OpenAI models | Complete | Fixed evaluation compared quality, tokens, estimated cost, errors, and latency; `gpt-4o-mini` retained at 86.7% exact priority agreement |
 | C10 | Extend the Sheet for auditability | Planned | Sheet records lane, normalized role family, source/query, city, arrangement, compensation, experience, age, last checked, liveness, and decision reasons without rewriting manual fields |
 | C11 | Shadow-run, tune, and roll out | Planned | Replay improves relevant India recall without admitted excluded roles; live shadow run is reviewed before Sheet writes are enabled |
 
