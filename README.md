@@ -44,7 +44,8 @@ Columns S–AO append role/query provenance, normalized city and work arrangemen
 salary and experience facts, age, liveness, decision reasons, source tier, model,
 and date provenance. They are hidden in the normal Sheet view because they are
 automation/audit fields; the user-facing view keeps Priority, job/company/location,
-Web2/Web3 source, apply link, score, Status, Resume Variant, and Notes visible.
+Web2/Web3 source, apply link, score, Date Found, Status, Resume Variant, and Notes
+visible and editable.
 Rows are grouped within each day with Web3 jobs first and Web2 jobs second.
 Existing rows and manually edited statuses are not rewritten.
 

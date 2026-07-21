@@ -234,7 +234,7 @@ def _configure_simple_view(svc, sheet_id: str):
             "fields": "gridProperties.frozenRowCount",
         }
     }]
-    for start, end in ((7, 11), (12, 14), (15, 17), (18, 41)):
+    for start, end in ((7, 10), (12, 14), (15, 17), (18, 41)):
         requests.append({
             "updateDimensionProperties": {
                 "range": {
@@ -245,6 +245,16 @@ def _configure_simple_view(svc, sheet_id: str):
                 "fields": "hiddenByUser",
             }
         })
+    requests.append({
+        "updateDimensionProperties": {
+            "range": {
+                "sheetId": numeric_id, "dimension": "COLUMNS",
+                "startIndex": 10, "endIndex": 11,
+            },
+            "properties": {"hiddenByUser": False},
+            "fields": "hiddenByUser",
+        }
+    })
     svc.spreadsheets().batchUpdate(
         spreadsheetId=sheet_id, body={"requests": requests}
     ).execute()

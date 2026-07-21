@@ -17,8 +17,16 @@ class SheetViewTests(unittest.TestCase):
             (request["updateDimensionProperties"]["range"]["startIndex"],
              request["updateDimensionProperties"]["range"]["endIndex"])
             for request in requests[1:]
+            if request["updateDimensionProperties"]["properties"]["hiddenByUser"]
         ]
-        self.assertEqual(hidden_ranges, [(7, 11), (12, 14), (15, 17), (18, 41)])
+        self.assertEqual(hidden_ranges, [(7, 10), (12, 14), (15, 17), (18, 41)])
+        visible_ranges = [
+            (request["updateDimensionProperties"]["range"]["startIndex"],
+             request["updateDimensionProperties"]["range"]["endIndex"])
+            for request in requests[1:]
+            if not request["updateDimensionProperties"]["properties"]["hiddenByUser"]
+        ]
+        self.assertIn((10, 11), visible_ranges)
 
 
 if __name__ == "__main__":

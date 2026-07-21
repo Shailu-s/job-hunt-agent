@@ -490,3 +490,13 @@ this plan.
 - The loaded local launchd backup remains scheduled at 12:00 IST. Its recorded
   last exit is the pre-fix salary-parser failure; the same acquisition/scoring
   path completed successfully in the post-fix no-write replay above.
+
+### 2026-07-21 — Date Found visibility correction
+
+- User feedback identified that `Date Found` was absent from the simplified
+  Sheet view. Its data was preserved, but column K had been included in the
+  H–K hidden audit range.
+- Narrowed that range to H–J and explicitly unhide K whenever the agent refreshes
+  the view, keeping `Date Found` visible and editable after every scheduled run.
+- Added a regression assertion for both the hidden range and explicit K-column
+  visibility. All 70 tests pass.
