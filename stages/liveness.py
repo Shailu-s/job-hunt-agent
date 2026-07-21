@@ -4,6 +4,8 @@ import logging
 
 import requests
 
+from stages.industry import raw_source
+
 logger = logging.getLogger(__name__)
 
 _HEADERS = {
@@ -32,7 +34,7 @@ def check_alive(job: dict, timeout: int = 10) -> bool:
         return True
 
     text = (resp.text or "").lower()
-    source = (job.get("source") or "").lower()
+    source = raw_source(job.get("source", ""))
     if source == "linkedin" and "no longer accepting applications" in text:
         return False
     if source == "indeed" and "this job has expired" in text:

@@ -9,6 +9,7 @@ INDIA_LOCATIONS = PREFERRED_INDIA_CITIES + (
     "india", "mumbai", "chennai", "delhi", "noida", "gurugram",
     "gurgaon", "kolkata", "ahmedabad",
 )
+SALARY_NUMBER_PATTERN = r"\d[\d,]*(?:\.\d+)?"
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,7 @@ def _range(match, first: int = 1, second: int = 2) -> tuple[float, float]:
 def _salary(text: str) -> tuple[str, str, float | None, float | None, float | None, float | None, list[str]]:
     evidence: list[str] = []
     inr = re.search(
-        r"(?:₹|\binr\b|\brs\.?\s*)(?:\s*)([\d,.]+)(?:\s*(?:-|–|to)\s*(?:₹|inr|rs\.?)?\s*([\d,.]+))?\s*(lpa|lakh|lakhs)\b",
+        rf"(?:₹|\binr\b|\brs\.?\s*)(?:\s*)({SALARY_NUMBER_PATTERN})(?:\s*(?:-|–|to)\s*(?:₹|inr|rs\.?)?\s*({SALARY_NUMBER_PATTERN}))?\s*(lpa|lakh|lakhs)\b",
         text, re.IGNORECASE,
     )
     if inr:
@@ -69,7 +70,7 @@ def _salary(text: str) -> tuple[str, str, float | None, float | None, float | No
         return "INR", "year", low, high, low * 100_000, high * 100_000, evidence
 
     usd = re.search(
-        r"(?:\busd\s*|\$\s*)([\d,.]+)\s*([kK])?(?:\s*(?:-|–|to)\s*(?:usd\s*|\$\s*)?([\d,.]+)\s*([kK])?)?\s*(?:/|per\s*)?(year|yr|annual|annum|hour|hr|month|mo)?",
+        rf"(?:\busd\s*|\$\s*)({SALARY_NUMBER_PATTERN})\s*([kK])?(?:\s*(?:-|–|to)\s*(?:usd\s*|\$\s*)?({SALARY_NUMBER_PATTERN})\s*([kK])?)?\s*(?:/|per\s*)?(year|yr|annual|annum|hour|hr|month|mo)?",
         text, re.IGNORECASE,
     )
     if usd:

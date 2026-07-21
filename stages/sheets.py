@@ -21,6 +21,7 @@ from googleapiclient.discovery import build
 from stages.identity import job_fingerprint
 from stages.inventory import annotate_inventory
 from stages.liveness import check_alive
+from stages.industry import industry_track, source_label
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +156,7 @@ def _job_to_row(job: dict, today: str) -> list:
         job.get("title", ""),
         job.get("company", ""),
         location,
-        job.get("source", ""),
+        source_label(job),
         job.get("url", ""),
         f"{job.get('ai_score', '')}★",
         job.get("match_reason", ""),
@@ -222,6 +223,91 @@ def _ensure_archive_sheet(svc, sheet_id: str) -> int:
             valueInputOption="RAW", body={"values": [existing + HEADER[len(existing):]]},
         ).execute()
     return numeric_id
+
+
+def _configure_simple_view(svc, sheet_id: str):
+    """Keep automation fields available while showing only application fields."""
+    numeric_id = _sheet_numeric_id(svc, sheet_id, SHEET_NAME)
+    requests = [{
+        "updateSheetProperties": {
+            "properties": {"sheetId": numeric_id, "gridProperties": {"frozenRowCount": 1}},
+            "fields": "gridProperties.frozenRowCount",
+        }
+    }]
+    for start, end in ((7, 11), (12, 14), (15, 17), (18, 41)):
+        requests.append({
+            "updateDimensionProperties": {
+                "range": {
+                    "sheetId": numeric_id, "dimension": "COLUMNS",
+                    "startIndex": start, "endIndex": end,
+                },
+                "properties": {"hiddenByUser": True},
+                "fields": "hiddenByUser",
+            }
+        })
+    svc.spreadsheets().batchUpdate(
+        spreadsheetId=sheet_id, body={"requests": requests}
+    ).execute()
+
+
+def organize_sheet_view(
+    sheet_id: str,
+    credentials_path: str = "credentials.json",
+) -> dict:
+    """Label and group each day's Web3/Web2 jobs, then hide audit-only columns."""
+    svc = _service(credentials_path)
+    _ensure_header(svc, sheet_id)
+    result = svc.spreadsheets().values().get(
+        spreadsheetId=sheet_id, range=f"{SHEET_NAME}!{SHEET_RANGE}"
+    ).execute()
+    rows = result.get("values", [])
+    if len(rows) <= 1:
+        _configure_simple_view(svc, sheet_id)
+        return {"labeled": 0, "rows": 0}
+
+    indexes = {name: index for index, name in enumerate(HEADER)}
+    updates = []
+    for row_number, raw in enumerate(rows[1:], start=2):
+        row = list(raw) + [""] * (len(HEADER) - len(raw))
+        job = {
+            "title": row[indexes["Job Title"]],
+            "company": row[indexes["Company"]],
+            "source": row[indexes["Source"]],
+            "role_family": row[indexes["Role Family"]],
+            "description": row[indexes["Decision Reason"]],
+        }
+        label = source_label(job)
+        if row[indexes["Source"]] != label:
+            updates.append({
+                "range": f"{SHEET_NAME}!E{row_number}",
+                "values": [[label]],
+            })
+    if updates:
+        svc.spreadsheets().values().batchUpdate(
+            spreadsheetId=sheet_id,
+            body={"valueInputOption": "RAW", "data": updates},
+        ).execute()
+
+    numeric_id = _sheet_numeric_id(svc, sheet_id, SHEET_NAME)
+    svc.spreadsheets().batchUpdate(
+        spreadsheetId=sheet_id,
+        body={"requests": [{
+            "sortRange": {
+                "range": {
+                    "sheetId": numeric_id, "startRowIndex": 1,
+                    "endRowIndex": len(rows), "startColumnIndex": 0,
+                    "endColumnIndex": len(HEADER),
+                },
+                "sortSpecs": [
+                    {"dimensionIndex": indexes["Date Found"], "sortOrder": "DESCENDING"},
+                    {"dimensionIndex": indexes["Source"], "sortOrder": "DESCENDING"},
+                    {"dimensionIndex": indexes["AI Score"], "sortOrder": "DESCENDING"},
+                ],
+            }
+        }]},
+    ).execute()
+    _configure_simple_view(svc, sheet_id)
+    return {"labeled": len(updates), "rows": len(rows) - 1}
 
 
 def refresh_sheet_inventory(

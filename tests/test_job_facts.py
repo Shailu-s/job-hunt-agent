@@ -32,6 +32,16 @@ class JobFactsTests(unittest.TestCase):
         self.assertEqual(facts.salary_min_annual, 83_200)
         self.assertEqual(facts.experience_min_years, 4)
 
+    def test_ignores_malformed_salary_punctuation(self):
+        facts = extract_job_facts({
+            "title": "Backend Engineer",
+            "location": "Remote",
+            "description": "Compensation may be stated in USD. Price shown as $ .",
+        })
+
+        self.assertEqual(facts.salary_currency, "")
+        self.assertIsNone(facts.salary_min_annual)
+
 
 if __name__ == "__main__":
     unittest.main()

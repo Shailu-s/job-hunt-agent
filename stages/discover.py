@@ -15,6 +15,7 @@ import logging
 import re
 import time
 import html
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
 import feedparser
@@ -285,6 +286,74 @@ def scrape_jobspy(searches_path: str = "config/searches.yaml", return_errors: bo
     if return_errors:
         return all_jobs, errors
     return all_jobs
+
+
+def _parse_linkedin_guest_detail(page_html: str) -> dict:
+    """Extract public location and description from LinkedIn's guest job card."""
+    soup = BeautifulSoup(page_html or "", "html.parser")
+    location_node = soup.select_one(
+        ".topcard__flavor-row .topcard__flavor--bullet"
+    )
+    description_node = soup.select_one(".show-more-less-html__markup")
+    location = location_node.get_text(" ", strip=True) if location_node else ""
+    description = (
+        description_node.get_text(" ", strip=True) if description_node else ""
+    )
+    remote_text = f"{location} {description}".lower()
+    return {
+        "location": location,
+        "description": description,
+        "is_remote": any(term in remote_text for term in (
+            "remote", "work from home", "work from anywhere",
+        )),
+    }
+
+
+def _linkedin_job_id(url: str) -> str:
+    match = re.search(r"(?:-|/)(\d{8,})(?:\?|$)", str(url or ""))
+    return match.group(1) if match else ""
+
+
+def enrich_linkedin_unknown_locations(
+    jobs: list[dict], max_jobs: int = 120, workers: int = 8
+) -> list[dict]:
+    """Resolve blank LinkedIn locations before deterministic eligibility."""
+    targets = [
+        job for job in jobs
+        if (job.get("source") or "").lower() == "linkedin"
+        and not (job.get("location") or "").strip()
+        and _linkedin_job_id(job.get("url", ""))
+    ][:max_jobs]
+
+    def fetch(job: dict) -> tuple[dict, dict | None]:
+        job_id = _linkedin_job_id(job.get("url", ""))
+        try:
+            response = _SESSION.get(
+                f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{job_id}",
+                timeout=15,
+            )
+            response.raise_for_status()
+            return job, _parse_linkedin_guest_detail(response.text)
+        except Exception as error:
+            logger.debug("LinkedIn guest detail failed for %s: %s", job_id, error)
+            return job, None
+
+    enriched = 0
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [executor.submit(fetch, job) for job in targets]
+        for future in as_completed(futures):
+            job, detail = future.result()
+            if not detail:
+                continue
+            if detail["location"]:
+                job["location"] = detail["location"]
+            if detail["description"] and not job.get("description"):
+                job["description"] = detail["description"][:4000]
+            job["is_remote"] = bool(job.get("is_remote") or detail["is_remote"])
+            job["location_provenance"] = "linkedin_guest_detail"
+            enriched += bool(detail["location"] or detail["description"])
+    logger.info("LinkedIn guest details: enriched %d/%d blank-location jobs", enriched, len(targets))
+    return jobs
 
 
 # ---------------------------------------------------------------------------
@@ -1066,7 +1135,10 @@ def discover_jobs(
         ),
     ]
     source_run = run_sources(adapters, unknown_date_policy)
-    all_jobs = source_run.jobs
+    all_jobs = enrich_linkedin_unknown_locations(
+        source_run.jobs,
+        max_jobs=config.get("linkedin_detail_max_jobs", 120),
+    )
 
     raw_jobs = snapshot_jobs(all_jobs, strip_internal=True)
 

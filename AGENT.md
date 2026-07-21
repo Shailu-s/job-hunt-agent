@@ -68,12 +68,17 @@ M Eligibility | N Confidence | O Resume Variant | P Applied Date | Q Follow-up D
 ```
 
 S–AO contain role/query provenance, normalized eligibility facts, liveness,
-decision evidence, source tier, and model version.
+decision evidence, source tier, and model version. These audit columns are hidden
+in the default view. Source is displayed as `Web3 • source` or `Web2 • source`,
+and each date is sorted into a Web3 group followed by a Web2 group.
 
 Before scoring live runs, the agent reads existing Sheet URLs and canonical job
 fingerprints and skips already tracked jobs. It checks new and existing published
 applications, keeps first-party jobs up to 90 days, expires aggregator-only jobs
 after 14 days, and moves closed unapplied rows to `Archive`.
+Blank-location LinkedIn jobs are enriched from the public job detail page; major
+aggregator jobs with an unresolved location are rejected unless their text
+explicitly verifies an India-compatible worldwide/global/Asia remote scope.
 
 ## Operations
 

@@ -42,7 +42,11 @@ M Eligibility | N Confidence | O Resume Variant | P Applied Date | Q Follow-up D
 
 Columns S–AO append role/query provenance, normalized city and work arrangement,
 salary and experience facts, age, liveness, decision reasons, source tier, model,
-and date provenance. Existing rows and manually edited statuses are not rewritten.
+and date provenance. They are hidden in the normal Sheet view because they are
+automation/audit fields; the user-facing view keeps Priority, job/company/location,
+Web2/Web3 source, apply link, score, Status, Resume Variant, and Notes visible.
+Rows are grouped within each day with Web3 jobs first and Web2 jobs second.
+Existing rows and manually edited statuses are not rewritten.
 
 ## Migration
 
@@ -95,6 +99,11 @@ python agent.py --no-liveness
 
 The agent logs a per-source summary at the end of Stage 1. It also enriches up to
 25 relevant web3.career jobs with detail-page text before scoring.
+
+Blank-location LinkedIn results are resolved through the public guest job detail
+before eligibility checks. If LinkedIn, Indeed, or Google still has no verifiable
+location or worldwide-remote scope, the listing is rejected rather than assumed
+to be globally remote.
 
 Bengaluru, Hyderabad, and Pune onsite/hybrid/remote jobs are eligible. Other India
 cities require disclosed compensation of at least INR 50 LPA. Disclosed pay below

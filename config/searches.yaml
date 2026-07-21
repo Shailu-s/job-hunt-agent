@@ -123,6 +123,7 @@ niche_sources_max_age_hours: 168   # 7 days — older listings are usually fille
 aggregator_max_age_hours: 336      # 14 days unless a first-party application is verified
 first_party_max_age_hours: 2160    # 90 days while the official application remains live
 unknown_date_policy: keep
+linkedin_detail_max_jobs: 120
 
 published_recruiter_boards:
   - { slug: plexus, name: Plexus, url: "https://plexusrs.com/jobs/" }

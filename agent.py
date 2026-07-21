@@ -26,7 +26,9 @@ from stages.liveness import check_alive
 from stages.inventory import annotate_inventory
 from stages.score import score_jobs
 from stages.identity import job_fingerprint
-from stages.sheets import get_existing_jobs, push_to_sheets, refresh_sheet_inventory
+from stages.sheets import (
+    get_existing_jobs, organize_sheet_view, push_to_sheets, refresh_sheet_inventory,
+)
 
 
 def setup_logging(log_file: str = "agent.log"):
@@ -312,7 +314,12 @@ def run(
     _assert_scoring_health(scored, logger)
 
     priority_order = {"P1": 0, "P2": 1, "P3": 2, "skip": 3}
-    scored.sort(key=lambda j: priority_order.get(j.get("priority", "skip"), 3))
+    track_order = {"Web3": 0, "Web2": 1}
+    scored.sort(key=lambda j: (
+        track_order.get(j.get("industry_track", "Web2"), 1),
+        priority_order.get(j.get("priority", "skip"), 3),
+        -int(j.get("ai_score") or 0),
+    ))
 
     p1   = [j for j in scored if j.get("priority") == "P1"]
     p2   = [j for j in scored if j.get("priority") == "P2"]
@@ -350,6 +357,8 @@ def run(
         if not no_liveness:
             inventory_sync = refresh_sheet_inventory(sheet_id)
             logger.info("Sheet inventory: %s", inventory_sync)
+        view_sync = organize_sheet_view(sheet_id)
+        logger.info("Sheet view: %s", view_sync)
     metrics["funnel"]["pushable_after_liveness"] = sum(
         1 for job in scored if job.get("priority") in {"P1", "P2", "P3"}
     )

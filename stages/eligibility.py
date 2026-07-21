@@ -34,6 +34,14 @@ _RESTRICTED_REMOTE_RE = tuple(re.compile(pattern, re.IGNORECASE) for pattern in 
 ))
 
 
+def _has_allowed_remote_scope(text: str) -> bool:
+    return bool(re.search(
+        r"\b(remote.{0,35}(worldwide|anywhere|globally|global|apac|asia|india)"
+        r"|(worldwide|global|apac|asia|india).{0,35}remote|work from anywhere)\b",
+        text, re.IGNORECASE,
+    ))
+
+
 @dataclass(frozen=True)
 class EligibilityDecision:
     eligible: bool
@@ -141,11 +149,7 @@ class CandidateEligibilityPolicy:
             "", "remote", "worldwide", "remote worldwide", "global", "global remote",
             "anywhere", "apac", "remote apac", "asia", "remote asia",
         }
-        allowed_scope_text = any(term in text for term in (
-            "worldwide", "work from anywhere", "remote anywhere", "global remote",
-            "remote globally", "remote apac", "apac remote", "remote asia",
-            "india remote", "remote india",
-        ))
+        allowed_scope_text = _has_allowed_remote_scope(text)
         normalized_location = re.sub(r"[^a-z]+", " ", location).strip()
         explicit_foreign_location = (
             bool(location)
@@ -155,6 +159,10 @@ class CandidateEligibilityPolicy:
         )
         if explicit_foreign_location and not allowed_scope_text:
             return EligibilityDecision(False, f"foreign_location:{location[:40]}", facts=facts)
+
+        source = str(job.get("source") or "").rsplit("•", 1)[-1].strip().lower()
+        if not location and source in {"linkedin", "indeed", "google"} and not allowed_scope_text:
+            return EligibilityDecision(False, f"unverified_location:{source}", facts=facts)
 
         has_remote_signal = bool(job.get("is_remote")) or any(
             term in text for term in _REMOTE_TERMS

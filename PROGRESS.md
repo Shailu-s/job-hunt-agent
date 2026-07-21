@@ -1,6 +1,6 @@
 # Job Hunt Agent Improvement Progress
 
-Last updated: 2026-07-17
+Last updated: 2026-07-18
 
 ## Objective
 
@@ -454,3 +454,36 @@ this plan.
   archived rows, 29 `Apply now`, 85 `Review`, and 94 legacy `To Apply` rows.
 - Final verification: 63 tests pass, Python compilation passes, and all C0–C11
   deliverables are complete.
+
+## 2026-07-18 Sheet Feedback and Scheduler Hardening
+
+- Reviewed the user's GOOD/BAD markings. Four foreign-restricted LinkedIn rows
+  arrived with blank locations and descriptions, while the positively marked
+  remote row resolved to India. The missing upstream facts—not the intended
+  geography policy—were the false-positive path.
+- Added bounded concurrent enrichment from LinkedIn's public guest job detail
+  before eligibility. Unresolved LinkedIn/Indeed/Google locations now fail closed
+  unless the listing explicitly states an India-compatible remote scope.
+- Tightened remote-scope recognition: generic claims such as serving customers
+  “worldwide” or having a “global team” no longer imply worldwide remote work.
+- Added Web2/Web3 classification without another visible column. Source now reads
+  `Web3 • linkedin` or `Web2 • linkedin`, and every day is sorted Web3 first,
+  Web2 second, then by score.
+- Simplified the Sheet view by hiding audit/automation columns while preserving
+  them for deduplication, liveness, compensation rules, and later diagnosis.
+  Existing manual Priority, Status, Notes, and application data remain attached
+  to their rows.
+- Fixed a malformed scraped salary token that caused the latest local scheduled
+  run to exit before writing. Salary numbers now require at least one digit.
+- Verification: 70 tests pass, including blank LinkedIn location, misleading
+  worldwide prose, Web2/Web3 labeling, simple Sheet view, and malformed salary
+  regressions. Python compilation and whitespace validation pass.
+- Full live-source/no-write replay completed in 4m25s: 2,537 fetched, 1,473
+  fresh, 1,047 deduplicated, 306 location-eligible, and 70 role-relevant jobs;
+  scoring completed without the prior salary-parser crash.
+- Applied the simplified view to all 219 live rows. Every Source is labeled,
+  the eight user-marked GOOD/BAD rows were preserved, and audit columns were
+  hidden rather than deleted.
+- GitHub Actions remains scheduled daily at 02:30 UTC (08:00 IST); the local
+  launchd job remains scheduled at 12:00 IST. The repository must be pushed for
+  GitHub Actions to execute these changes.

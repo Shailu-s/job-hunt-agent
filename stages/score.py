@@ -21,6 +21,7 @@ from openai import OpenAI
 
 from stages.eligibility import CandidateEligibilityPolicy
 from stages.qualification import qualify_job
+from stages.industry import industry_track
 
 logger = logging.getLogger(__name__)
 
@@ -378,6 +379,7 @@ def score_jobs(
         job["lane"]         = qualification.lane if qualification.qualified and qualification.lane == "Review" else _to_lane(priority)
         job["eligibility_reason"] = eligibility.reason if eligibility else qualification.reason
         job["role_family"] = qualification.role.family
+        job["industry_track"] = industry_track(job)
         job["confidence"]   = _confidence(priority, scoring_status)
         job["resume_variant"] = _resume_variant(job)
         job["cover_letter"] = ""

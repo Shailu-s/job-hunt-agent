@@ -23,6 +23,7 @@ class SheetsRowTests(unittest.TestCase):
 
         self.assertEqual(len(row), 41)
         self.assertEqual(row[3], "Remote")
+        self.assertEqual(row[4], "Web2 • linkedin")
         self.assertEqual(row[5], "https://example.com/job")
         self.assertEqual(row[11], "Apply now")
         self.assertEqual(row[12], "")

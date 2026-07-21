@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from stages.industry import raw_source
+
 
 FIRST_PARTY_SOURCES = {"greenhouse", "lever", "ashby", "google-careers", "company-ats"}
 
@@ -17,7 +19,7 @@ class InventoryDecision:
 
 
 def source_tier(job: dict) -> str:
-    return "first_party" if str(job.get("source") or "").lower() in FIRST_PARTY_SOURCES else "aggregator"
+    return "first_party" if raw_source(job.get("source", "")) in FIRST_PARTY_SOURCES else "aggregator"
 
 
 def _age_days(job: dict, now: datetime) -> int | None:

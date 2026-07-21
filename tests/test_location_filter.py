@@ -91,6 +91,18 @@ class LocationFilterTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(reason, "foreign_location:bucharest, romania")
 
+    def test_worldwide_customers_do_not_mean_worldwide_remote(self):
+        ok, reason = self.evaluate({
+            "title": "Backend Engineer", "location": "Netherlands",
+            "description": (
+                "We serve publishers worldwide and have a globally dispersed team. "
+                "This role requires 5+ years."
+            ),
+            "is_remote": True,
+        })
+        self.assertFalse(ok)
+        self.assertEqual(reason, "foreign_location:netherlands")
+
     def test_indiana_is_not_mistaken_for_india(self):
         ok, reason = self.evaluate({
             "title": "Backend Engineer", "location": "Remote, Indiana, United States",
@@ -107,6 +119,15 @@ class LocationFilterTests(unittest.TestCase):
         })
         self.assertTrue(ok)
         self.assertEqual(reason, "location_unknown_facts_unknown")
+
+    def test_unknown_linkedin_location_is_not_assumed_worldwide(self):
+        ok, reason = self.evaluate({
+            "title": "Backend Engineer", "company": "Example",
+            "source": "linkedin", "location": "", "description": "",
+            "is_remote": True,
+        })
+        self.assertFalse(ok)
+        self.assertEqual(reason, "unverified_location:linkedin")
 
     def test_preferred_city_disclosed_salary_below_30_lpa_is_dropped(self):
         ok, reason = self.evaluate({
