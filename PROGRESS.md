@@ -484,6 +484,9 @@ this plan.
 - Applied the simplified view to all 219 live rows. Every Source is labeled,
   the eight user-marked GOOD/BAD rows were preserved, and audit columns were
   hidden rather than deleted.
-- GitHub Actions remains scheduled daily at 02:30 UTC (08:00 IST); the local
-  launchd job remains scheduled at 12:00 IST. The repository must be pushed for
-  GitHub Actions to execute these changes.
+- Pushed implementation commit `3290ce6` to `origin/main`. GitHub Actions remains
+  scheduled daily at 02:30 UTC (08:00 IST), with five recent scheduled runs
+  successful; GitHub may start scheduled workflows later during queue delays.
+- The loaded local launchd backup remains scheduled at 12:00 IST. Its recorded
+  last exit is the pre-fix salary-parser failure; the same acquisition/scoring
+  path completed successfully in the post-fix no-write replay above.
