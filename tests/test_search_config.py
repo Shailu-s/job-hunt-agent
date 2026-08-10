@@ -18,6 +18,9 @@ class SearchConfigTests(unittest.TestCase):
         self.assertIn("distributed systems engineer golang", terms)
         self.assertIn("l2 rollup engineer", terms)
         self.assertIn("evm engineer", terms)
+        self.assertIn("smart contract engineer", terms)
+        self.assertIn("senior smart contract engineer", terms)
+        self.assertIn("solidity protocol engineer", terms)
         self.assertIn("python backend engineer", terms)
         self.assertIn("node.js backend engineer", terms)
         self.assertIn("sde 2", terms)
@@ -40,7 +43,19 @@ class SearchConfigTests(unittest.TestCase):
         lever = {board["slug"] for board in self.config["lever_orgs"]}
 
         self.assertTrue({"phonepe", "postman"} <= greenhouse)
+        self.assertIn("defuselabs", greenhouse)
         self.assertIn("cred", lever)
+
+    def test_crypto_native_sources_include_remote_smart_contract_surfaces(self):
+        paths = set(self.config["cryptocurrencyjobs_paths"])
+        tags = set(self.config["web3career_tags"])
+
+        self.assertIn("/remote/engineering/", paths)
+        self.assertIn("remote+smart-contract-jobs", tags)
+        self.assertIn("remote+solidity-jobs", tags)
+        self.assertIn("remote+protocol-jobs", tags)
+        self.assertNotIn("remote+backend-engineer-jobs", tags)
+        self.assertNotIn("remote+web3-engineer-jobs", tags)
 
 
 if __name__ == "__main__":

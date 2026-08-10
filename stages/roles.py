@@ -20,7 +20,7 @@ _SPECIALIST_LANGUAGE_TITLE = re.compile(
     re.IGNORECASE,
 )
 _NON_ENGINEERING_TITLE = re.compile(
-    r"\b(trader|trading|sales|marketing|recruit|talent|designer|product manager|project manager|account manager|account executive|customer success|customer support|customer product engineer|client operations|business development|finance|accounting|legal|compliance|analyst|researcher|solutions? architect|job guaranteed|training program)\b",
+    r"\b(trader|trading|sales|marketing|recruit(?:er|ing)?|talent|designer|product manager|product lead|project manager|account manager|account executive|customer success|customer support|technical support|support specialist|customer product engineer|client operations|business development|growth lead|finance|accounting|controller|investment operations|legal|compliance|analyst|researcher|solutions? architect|job guaranteed|training program)\b",
     re.IGNORECASE,
 )
 _MANAGEMENT_TITLE = re.compile(
@@ -41,6 +41,10 @@ _BACKEND = re.compile(
 )
 _SOFTWARE_TITLE = re.compile(
     r"\b(software (?:development )?engineer|sde(?:\s*[123i]+)?|software developer|product engineer|systems engineer)\b",
+    re.IGNORECASE,
+)
+_ENGINEERING_TITLE = re.compile(
+    r"\b(engineer|engineering|developer|software|sde|protocol|core dev|programmer)\b",
     re.IGNORECASE,
 )
 _FULLSTACK = re.compile(r"\b(full[ -]?stack)\b", re.IGNORECASE)
@@ -83,7 +87,11 @@ def classify_role(job: dict) -> RoleDecision:
     if re.search(r"\b(l2/l3|layer 2/3|network engineer|network support)\b", text, re.IGNORECASE) and not _BLOCKCHAIN.search(description):
         return RoleDecision(False, "excluded", "networking_not_blockchain")
 
-    if _BLOCKCHAIN.search(title) or (_BLOCKCHAIN.search(description) and not _BACKEND.search(title)):
+    if _BLOCKCHAIN.search(title) or (
+        _BLOCKCHAIN.search(description)
+        and not _BACKEND.search(title)
+        and _ENGINEERING_TITLE.search(title)
+    ):
         return RoleDecision(True, "blockchain", "blockchain_engineering")
 
     if _FULLSTACK.search(title):

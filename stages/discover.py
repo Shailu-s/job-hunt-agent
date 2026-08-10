@@ -15,6 +15,7 @@ import logging
 import re
 import time
 import html
+import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
@@ -591,6 +592,57 @@ def _relative_date(text: str):
     return today - timedelta(days=days)
 
 
+def _date_from_time_tag(time_tag):
+    if not time_tag or not time_tag.get("datetime"):
+        return None
+    try:
+        return datetime.fromisoformat(
+            time_tag["datetime"].strip().replace("Z", "+00:00")
+        ).date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _relative_date_from_text(text: str):
+    match = re.search(r"\b(today|\d+\s*(?:h|d|w|mo|m|y))\b", text.lower())
+    return _relative_date(match.group(1)) if match else None
+
+
+def _parse_cryptocurrencyjobs_page(page_html: str) -> list[dict]:
+    soup = BeautifulSoup(page_html, "html.parser")
+    jobs: list[dict] = []
+    for heading in soup.find_all("h2"):
+        link = heading.find("a", href=True)
+        if not link:
+            continue
+        title = link.get_text(" ", strip=True)
+        href = link["href"]
+        job_url = f"{CRYPTOCURRENCYJOBS_BASE}{href}" if href.startswith("/") else href
+        if not title:
+            continue
+
+        company_tag = heading.find_next("h3")
+        company = company_tag.get_text(" ", strip=True) if company_tag else "Unknown"
+        container = heading.find_parent("li") or heading.parent or heading
+        parent_text = container.get_text(" ", strip=True) if container else title
+        date_posted = _date_from_time_tag(
+            container.find("time") if container else None
+        ) or _relative_date_from_text(parent_text)
+
+        jobs.append(
+            _normalize_job(
+                title=title,
+                company=company,
+                url=job_url,
+                description=parent_text,
+                source="cryptocurrencyjobs",
+                date_posted=date_posted,
+                is_remote="remote" in parent_text.lower(),
+            )
+        )
+    return jobs
+
+
 def scrape_cryptocurrencyjobs(
     paths: list[str] | None = None,
     return_errors: bool = False,
@@ -607,39 +659,13 @@ def scrape_cryptocurrencyjobs(
         try:
             resp = _SESSION.get(url, timeout=15)
             resp.raise_for_status()
-            soup = BeautifulSoup(resp.text, "html.parser")
             added = 0
-            for heading in soup.find_all("h2"):
-                link = heading.find("a", href=True)
-                if not link:
-                    continue
-                title = link.get_text(" ", strip=True)
-                href = link["href"]
-                job_url = f"{CRYPTOCURRENCYJOBS_BASE}{href}" if href.startswith("/") else href
-                if not title or job_url in seen_urls:
+            for job in _parse_cryptocurrencyjobs_page(resp.text):
+                job_url = job.get("url", "")
+                if job_url in seen_urls:
                     continue
                 seen_urls.add(job_url)
-
-                company_tag = heading.find_next("h3")
-                company = company_tag.get_text(" ", strip=True) if company_tag else "Unknown"
-                parent_text = heading.parent.get_text(" ", strip=True) if heading.parent else title
-                date_posted = None
-                for token in parent_text.split():
-                    date_posted = _relative_date(token)
-                    if date_posted:
-                        break
-
-                jobs.append(
-                    _normalize_job(
-                        title=title,
-                        company=company,
-                        url=job_url,
-                        description=parent_text,
-                        source="cryptocurrencyjobs",
-                        date_posted=date_posted,
-                        is_remote="remote" in parent_text.lower(),
-                    )
-                )
+                jobs.append(job)
                 added += 1
             logger.info("Cryptocurrency Jobs: +%d for %s", added, path)
         except Exception as e:
@@ -649,6 +675,152 @@ def scrape_cryptocurrencyjobs(
     if return_errors:
         return jobs, errors
     return jobs
+
+
+def _walk_jobpostings(value):
+    if isinstance(value, list):
+        for item in value:
+            yield from _walk_jobpostings(item)
+    elif isinstance(value, dict):
+        if value.get("@type") == "JobPosting":
+            yield value
+        for item in value.values():
+            yield from _walk_jobpostings(item)
+
+
+def _plain_text(markup: str) -> str:
+    return BeautifulSoup(html.unescape(markup or ""), "html.parser").get_text(" ", strip=True)
+
+
+def _location_text(value) -> str:
+    if isinstance(value, list):
+        return "; ".join(part for part in (_location_text(item) for item in value) if part)
+    if isinstance(value, dict):
+        address = value.get("address") or {}
+        parts = [
+            value.get("name"),
+            address.get("addressLocality") if isinstance(address, dict) else "",
+            address.get("addressRegion") if isinstance(address, dict) else "",
+            address.get("addressCountry") if isinstance(address, dict) else "",
+        ]
+        return ", ".join(str(part) for part in parts if part)
+    return str(value or "").strip()
+
+
+def _salary_text(value) -> str:
+    if not isinstance(value, dict):
+        return ""
+    amount = value.get("value") or {}
+    if not isinstance(amount, dict):
+        return ""
+    currency = value.get("currency") or amount.get("currency") or ""
+    minimum = amount.get("minValue") or amount.get("value") or ""
+    maximum = amount.get("maxValue") or ""
+    unit = amount.get("unitText") or ""
+    if minimum and maximum:
+        salary = f"{minimum}-{maximum}"
+    else:
+        salary = str(minimum or maximum or "")
+    if not salary:
+        return ""
+    return " ".join(str(part) for part in (currency, salary, unit) if part)
+
+
+def _parse_date(value: str):
+    try:
+        return datetime.fromisoformat(str(value or "").replace("Z", "+00:00")).date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_cryptocurrencyjobs_detail(page_html: str) -> dict:
+    soup = BeautifulSoup(page_html or "", "html.parser")
+    for script in soup.select('script[type="application/ld+json"]'):
+        try:
+            payload = json.loads(script.string or script.get_text())
+        except (json.JSONDecodeError, TypeError):
+            continue
+        for posting in _walk_jobpostings(payload):
+            description = _plain_text(str(posting.get("description") or ""))
+            applicant_location = _location_text(
+                posting.get("applicantLocationRequirements") or ""
+            )
+            job_location = _location_text(posting.get("jobLocation") or "")
+            location = applicant_location or job_location
+            remote_type = str(posting.get("jobLocationType") or "").upper()
+            salary = _salary_text(posting.get("baseSalary") or {})
+            valid_through = str(posting.get("validThrough") or "")
+            expires_at = _parse_date(valid_through)
+            text = f"{description} {location} {remote_type}".lower()
+            return {
+                "description": description,
+                "location": location,
+                "is_remote": remote_type == "TELECOMMUTE" or "remote" in text,
+                "date_posted": str(posting.get("datePosted") or ""),
+                "valid_through": valid_through,
+                "expired": bool(
+                    expires_at and expires_at < datetime.now(timezone.utc).date()
+                ),
+                "salary": salary,
+            }
+
+    meta = soup.select_one('meta[name="description"], meta[property="og:description"]')
+    return {
+        "description": meta.get("content", "") if meta else "",
+        "location": "",
+        "is_remote": False,
+        "date_posted": "",
+        "valid_through": "",
+        "expired": False,
+        "salary": "",
+    }
+
+
+def enrich_cryptocurrencyjobs_descriptions(jobs: list[dict], cap: int = 25) -> list[dict]:
+    enriched = 0
+    expired_urls: set[str] = set()
+    for job in jobs:
+        if enriched >= cap:
+            break
+        if job.get("source") != "cryptocurrencyjobs" or not job.get("url"):
+            continue
+        try:
+            resp = _SESSION.get(job["url"], timeout=15)
+            resp.raise_for_status()
+            detail = _parse_cryptocurrencyjobs_detail(resp.text)
+            if detail["expired"]:
+                expired_urls.add(job["url"])
+                logger.info(
+                    "Cryptocurrency Jobs expired detail skipped: %s validThrough=%s",
+                    job.get("title", ""),
+                    detail["valid_through"],
+                )
+                enriched += 1
+                time.sleep(0.5)
+                continue
+            if detail["description"]:
+                description_parts = [detail["description"]]
+                if detail["salary"]:
+                    description_parts.append(f"Salary: {detail['salary']}.")
+                job["description"] = " ".join(description_parts)[:4000]
+            if detail["location"] and not job.get("location"):
+                job["location"] = detail["location"]
+            if detail["is_remote"]:
+                job["is_remote"] = True
+            if detail["date_posted"] and not job.get("date_posted"):
+                job["date_posted"] = detail["date_posted"]
+                job["date_provenance"] = "source"
+                job["_date_known"] = True
+            enriched += 1
+            time.sleep(0.5)
+        except Exception as e:
+            logger.debug("Cryptocurrency Jobs detail fetch failed for %s: %s", job.get("url", ""), e)
+    logger.info(
+        "Cryptocurrency Jobs descriptions enriched: %d, expired skipped: %d",
+        enriched,
+        len(expired_urls),
+    )
+    return [job for job in jobs if job.get("url") not in expired_urls]
 
 
 # ---------------------------------------------------------------------------
@@ -1155,6 +1327,10 @@ def discover_jobs(
     # Relevance prefilter (A+B)
     filtered_working = prefilter_jobs(list(snapshot_jobs(located_working)))
     filtered_working = enrich_web3career_descriptions(filtered_working)
+    filtered_working = enrich_cryptocurrencyjobs_descriptions(
+        filtered_working,
+        cap=config.get("cryptocurrencyjobs_detail_max_jobs", 25),
+    )
     filtered_jobs = snapshot_jobs(filtered_working, strip_internal=True)
 
     logger.info("Stage 1 complete: %d relevant jobs", len(filtered_jobs))

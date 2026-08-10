@@ -15,6 +15,11 @@ class RelevanceFilterTests(unittest.TestCase):
             ("Site Reliability Engineer", "Operate Kubernetes, Terraform, CI/CD and cloud incidents.", "excluded"),
             ("Senior Java Backend Developer", "Spring Boot and Java specialist.", "excluded"),
             ("Experienced SMA Trader", "Trade portfolios and manage risk.", "excluded"),
+            ("Lead Technical Recruiter", "Hire protocol engineers for a blockchain team.", "excluded"),
+            ("Controller, Investment Operations", "Tokenized real-world asset platform.", "excluded"),
+            ("Platform Support Specialist", "Support on-chain users and DeFi integrations.", "excluded"),
+            ("Product Lead", "Lead a blockchain product roadmap.", "excluded"),
+            ("Growth Lead", "Grow a DeFi protocol ecosystem.", "excluded"),
             ("Software Engineer, AI Agents", "Build agent systems in Python.", "excluded"),
             ("AI Infrastructure Engineer - Golang", "Build AI infrastructure in Go.", "excluded"),
             ("SDE 1 - Data", "Build data pipelines.", "excluded"),
@@ -31,6 +36,8 @@ class RelevanceFilterTests(unittest.TestCase):
             ("Javascript Developer", "Build browser experiences.", "excluded"),
             ("Javascript Developer", "Build Node.js backend APIs.", "backend"),
             ("Platform Engineer - Openshift / Kubernetes + Golang", "Operate clusters.", "excluded"),
+            ("Senior Software Engineer", "Build EVM smart contracts and Solidity protocol tooling.", "blockchain"),
+            ("Smart Contract Engineer", "Build Solidity contracts for DeFi vaults.", "blockchain"),
         ]
 
         for title, description, expected in cases:

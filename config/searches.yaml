@@ -41,12 +41,19 @@ search_matrix:
       - blockchain developer
       - blockchain backend engineer
       - solidity engineer
+      - senior solidity engineer
       - smart contract developer
+      - smart contract engineer
+      - senior smart contract engineer
+      - solidity smart contract engineer
       - protocol engineer blockchain
+      - solidity protocol engineer
       - EVM engineer
+      - EVM smart contract engineer
       - Ethereum Geth engineer
       - L2 rollup engineer
       - DeFi engineer
+      - DeFi smart contract engineer
       - web3 backend engineer
       - P2P blockchain engineer
       - blockchain indexer engineer
@@ -84,15 +91,18 @@ web3career_tags:
   - remote+smart-contract-jobs
   - remote+defi-jobs
   - remote+protocol-engineer-jobs
+  - remote+protocol-jobs
   - remote+blockchain-engineer-jobs
-  - remote+backend-engineer-jobs
-  - remote+web3-engineer-jobs
+  - remote+backend-jobs
+  - remote+ethereum-jobs
   - remote+rust-jobs
 web3career_pages: 3   # pages per tag (16 jobs/page)
 
 # cryptocurrencyjobs.co pages
 cryptocurrencyjobs_paths:
   - /engineering/
+  - /remote/engineering/
+cryptocurrencyjobs_detail_max_jobs: 25
 
 # jobstash.xyz middleware API — pages of 100 most-recent jobs to fetch
 jobstash_pages: 2
@@ -105,6 +115,7 @@ hn_jobs_max_items: 50
 
 # Verified official ATS boards (checked 2026-07-15)
 greenhouse_boards:
+  - { slug: defuselabs, company: Defuse Labs }
   - { slug: fireblocks, company: Fireblocks }
   - { slug: consensys, company: Consensys }
   - { slug: phonepe, company: PhonePe }
@@ -119,7 +130,7 @@ ashby_boards:
   - { slug: OPLabs, company: OP Labs }
 
 # max age for niche sources (posts less frequently than LinkedIn/Indeed)
-niche_sources_max_age_hours: 168   # 7 days — older listings are usually filled/stale
+niche_sources_max_age_hours: 336   # 14 days — niche Web3 boards post slower; liveness still guards closed jobs
 aggregator_max_age_hours: 336      # 14 days unless a first-party application is verified
 first_party_max_age_hours: 2160    # 90 days while the official application remains live
 unknown_date_policy: keep
